@@ -4,17 +4,22 @@ import { ENV } from "./_core/env";
 export type RecognizedClothing = {
   name: string;
   category: string;
+  subcategory?: string;
   clothingType: string;
   primaryColor: string;
   secondaryColors: string[];
   hexColor: string;
   pattern: string;
   fabric: string;
+  fabricComposition?: string;
   fit: string;
   sleeve: string;
   neckType: string;
   occasion: string;
   tone: string;
+  season?: string;
+  formality?: string;
+  condition?: string;
   confidence: number;
 };
 
@@ -313,20 +318,47 @@ function analyzeImageDirectly(
     : `${primaryColor} ${category}`;
   const capitalizedName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
 
+  // Map subcategory based on category and detected item
+  let subcategory = category;
+  if (category === "T-shirt") subcategory = "T-shirts";
+  else if (category === "Shirt") subcategory = "Casual Shirts";
+  else if (category === "Jeans") subcategory = "Jeans";
+  else if (category === "Trousers") subcategory = "Formal Trousers";
+  else if (category === "Jacket") subcategory = "Jackets";
+  else if (category === "Dress") subcategory = "Casual Dresses";
+  else if (category === "Kurta") subcategory = "Kurtas";
+  else if (category === "Saree") subcategory = "Sarees";
+  else if (category === "Shorts") subcategory = "Casual Shorts";
+  else if (category === "Shoes") subcategory = "Sneakers";
+
+  let season = "All Season";
+  if (category === "Jacket") season = "Winter";
+  else if (category === "Shorts") season = "Summer";
+
+  let formality = "Casual";
+  if (occasion === "Office") formality = "Formal";
+  else if (occasion === "Wedding") formality = "Ethnic / Festive";
+  else if (occasion === "Party") formality = "Party";
+
   return {
     name: capitalizedName || `${primaryColor} ${category}`,
     category,
+    subcategory,
     clothingType,
     primaryColor,
     secondaryColors: [tone],
     hexColor,
     pattern,
     fabric,
+    fabricComposition: `100% ${fabric}`,
     fit,
     sleeve,
     neckType,
     occasion,
     tone,
+    season,
+    formality,
+    condition: "Good",
     confidence: 86,
   };
 }
@@ -354,18 +386,22 @@ export async function recognizeClothingImage(
 Required JSON format:
 {
   "name": "Concise descriptive name (e.g. Navy Cotton Oxford Shirt)",
-  "category": "One of: T-shirt, Shirt, Jeans, Trousers, Jacket, Dress, Kurta, Saree, Shorts, Skirt, Shoes, Accessories",
+  "category": "One of: Upper Wear, Lower Wear, One-Piece, Indian and Traditional, Footwear, Accessories, T-shirt, Shirt, Jeans, Trousers, Jacket, Dress, Kurta, Saree, Shorts, Skirt, Shoes, Accessories",
+  "subcategory": "Specific subcategory e.g. T-shirts, Casual Shirts, Formal Shirts, Jeans, Formal Trousers, Chinos, Kurtas, Sarees, Sneakers, Formal Shoes, etc.",
   "clothingType": "Specific garment type",
-  "primaryColor": "Main color name",
+  "primaryColor": "Main standard color (Black, White, Grey, Red, Blue, Navy, Green, Yellow, Orange, Pink, Purple, Brown, Beige, Cream, Maroon, Olive, Multicolour)",
   "hexColor": "Best matching hex color code like #1e293b",
   "secondaryColors": ["Secondary colors if any"],
-  "pattern": "Solid, Striped, Plaid, Floral, Graphic, Textured",
-  "fabric": "Estimated fabric like Cotton, Denim, Linen, Silk, Wool, Leather",
+  "pattern": "Solid, Striped, Plaid, Floral, Graphic, Textured, Printed",
+  "fabric": "Estimated fabric like Cotton, Denim, Linen, Silk, Wool, Leather, Polyester",
+  "fabricComposition": "e.g. 100% Cotton, 98% Cotton 2% Elastane",
   "fit": "Slim, Regular, Relaxed, Oversized, Tailored",
   "sleeve": "Short Sleeve, Long Sleeve, Sleeveless, or N/A",
   "neckType": "Crew Neck, V-Neck, Collared, Hooded, or N/A",
   "occasion": "Casual, Office, Date, Party, Wedding, Workout",
   "tone": "One of: navy, white, charcoal, beige, oxblood, rose, olive, black",
+  "season": "Summer, Winter, Monsoon, Spring / Autumn, All Season",
+  "formality": "Casual, Smart Casual, Formal, Business Formal, Ethnic / Festive, Party, Athleisure, Lounge",
   "confidence": 92
 }`;
 
@@ -389,17 +425,22 @@ Required JSON format:
           return {
             name: parsed.name || directAnalysis.name,
             category: parsed.category,
+            subcategory: parsed.subcategory || directAnalysis.subcategory,
             clothingType: parsed.clothingType || directAnalysis.clothingType,
             primaryColor: parsed.primaryColor,
             secondaryColors: Array.isArray(parsed.secondaryColors) ? parsed.secondaryColors : [parsed.primaryColor],
             hexColor: parsed.hexColor || directAnalysis.hexColor,
             pattern: parsed.pattern || directAnalysis.pattern,
             fabric: parsed.fabric || directAnalysis.fabric,
+            fabricComposition: parsed.fabricComposition || directAnalysis.fabricComposition,
             fit: parsed.fit || directAnalysis.fit,
             sleeve: parsed.sleeve || directAnalysis.sleeve,
             neckType: parsed.neckType || directAnalysis.neckType,
             occasion: parsed.occasion || directAnalysis.occasion,
             tone: parsed.tone || directAnalysis.tone,
+            season: parsed.season || directAnalysis.season,
+            formality: parsed.formality || directAnalysis.formality,
+            condition: "Good",
             confidence: typeof parsed.confidence === "number" ? parsed.confidence : 90,
           };
         }

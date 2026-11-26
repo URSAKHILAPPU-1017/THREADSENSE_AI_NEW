@@ -11,34 +11,124 @@ import {
   addWardrobeItem,
   updateWardrobeItem,
   deleteWardrobeItem,
+  getWardrobeStats,
+  searchAndFilterWardrobe,
+  archiveWardrobeItem,
+  restoreWardrobeItem,
+  logWearItem,
+  getUserColourProfile,
+  upsertUserColourProfile,
+  deleteUserColourProfile,
+  deleteFaceImage,
 } from "./db";
 import { storagePut } from "./storage";
 import { recognizeClothingImage } from "./clothingRecognition";
+import { findPotentialDuplicates } from "@shared/threadsense-refinement";
 
 const manualOverridesSchema = z.object({
   name: z.string().optional(),
   category: z.string().optional(),
+  subcategory: z.string().optional(),
   clothingType: z.string().optional(),
   primaryColor: z.string().optional(),
   secondaryColors: z.array(z.string()).optional(),
   hexColor: z.string().optional(),
   pattern: z.string().optional(),
   fabric: z.string().optional(),
+  fabricComposition: z.string().optional(),
+  brand: z.string().optional(),
+  purchasePrice: z.number().optional(),
   fit: z.string().optional(),
   sleeve: z.string().optional(),
   neckType: z.string().optional(),
   occasion: z.string().optional(),
   tone: z.string().optional(),
+  season: z.string().optional(),
+  formality: z.string().optional(),
+  condition: z.string().optional(),
   confidence: z.number().optional(),
   notes: z.string().optional(),
 });
 
 export const wardrobeRouter = router({
   list: publicProcedure
+    .input(z.object({ userId: z.string().optional(), includeArchived: z.boolean().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserWardrobe(uid, input?.includeArchived ?? false);
+    }),
+
+  stats: publicProcedure
     .input(z.object({ userId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
-      return await getUserWardrobe(uid);
+      return await getWardrobeStats(uid);
+    }),
+
+  searchAndFilter: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        query: z.string().optional(),
+        categories: z.array(z.string()).optional(),
+        subcategories: z.array(z.string()).optional(),
+        colors: z.array(z.string()).optional(),
+        fabrics: z.array(z.string()).optional(),
+        occasions: z.array(z.string()).optional(),
+        conditions: z.array(z.string()).optional(),
+        sortBy: z.enum(["recent", "name", "wearCount", "color"]).optional(),
+        sortOrder: z.enum(["asc", "desc"]).optional(),
+        includeArchived: z.boolean().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await searchAndFilterWardrobe(uid, input);
+    }),
+
+  checkDuplicates: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        category: z.string(),
+        primaryColor: z.string(),
+        pattern: z.string().optional(),
+        fabric: z.string().optional(),
+        threshold: z.number().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const existing = await getUserWardrobe(uid, false);
+      const duplicates = findPotentialDuplicates(input, existing, input.threshold ?? 60);
+      return { duplicates, count: duplicates.length };
+    }),
+
+  archive: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const updated = await archiveWardrobeItem(input.id, uid);
+      if (!updated) throw new Error("Item not found or unauthorized");
+      return updated;
+    }),
+
+  restore: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const updated = await restoreWardrobeItem(input.id, uid);
+      if (!updated) throw new Error("Item not found or unauthorized");
+      return updated;
+    }),
+
+  logWear: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const updated = await logWearItem(input.id, uid);
+      if (!updated) throw new Error("Item not found or unauthorized");
+      return updated;
     }),
 
   get: publicProcedure
@@ -90,6 +180,7 @@ export const wardrobeRouter = router({
         userId: uid,
         name: overrides.name ?? recognized.name,
         category: overrides.category ?? recognized.category,
+        subcategory: overrides.subcategory ?? recognized.subcategory ?? null,
         clothingType: overrides.clothingType ?? recognized.clothingType,
         primaryColor: overrides.primaryColor ?? recognized.primaryColor,
         secondaryColors: overrides.secondaryColors
@@ -98,18 +189,46 @@ export const wardrobeRouter = router({
         hexColor: overrides.hexColor ?? recognized.hexColor,
         pattern: overrides.pattern ?? recognized.pattern,
         fabric: overrides.fabric ?? recognized.fabric,
+        fabricComposition: overrides.fabricComposition ?? recognized.fabricComposition ?? null,
+        brand: overrides.brand ?? null,
+        purchasePrice: overrides.purchasePrice ? String(overrides.purchasePrice) : null,
         fit: overrides.fit ?? recognized.fit,
         sleeve: overrides.sleeve ?? recognized.sleeve,
         neckType: overrides.neckType ?? recognized.neckType,
         occasion: overrides.occasion ?? recognized.occasion,
         tone: overrides.tone ?? recognized.tone,
+        season: overrides.season ?? recognized.season ?? "All Season",
+        formality: overrides.formality ?? recognized.formality ?? "Casual",
+        condition: overrides.condition ?? recognized.condition ?? "Good",
         confidence: overrides.confidence ?? recognized.confidence,
         imageUrl: url,
         referenceImage: url,
         notes: overrides.notes ?? null,
+        isArchived: 0,
+        wearCount: 0,
+        aiDetected: 1,
+        userVerified: overrides.name ? 1 : 0,
       });
 
-      return newItem;
+      // Also compute duplicate check against existing items
+      const existing = await getUserWardrobe(uid, false);
+      const duplicates = findPotentialDuplicates(
+        {
+          name: newItem.name,
+          category: newItem.category,
+          subcategory: newItem.subcategory ?? undefined,
+          primaryColor: newItem.primaryColor,
+          pattern: newItem.pattern ?? undefined,
+          fabric: newItem.fabric ?? undefined,
+        },
+        existing.filter(i => i.id !== newItem.id),
+        65
+      );
+
+      return {
+        ...newItem,
+        duplicates,
+      };
     }),
 
   update: publicProcedure
@@ -120,24 +239,38 @@ export const wardrobeRouter = router({
         patch: z.object({
           name: z.string().optional(),
           category: z.string().optional(),
+          subcategory: z.string().optional(),
           clothingType: z.string().optional(),
           primaryColor: z.string().optional(),
           secondaryColors: z.string().optional(),
           hexColor: z.string().optional(),
           pattern: z.string().optional(),
           fabric: z.string().optional(),
+          fabricComposition: z.string().optional(),
+          brand: z.string().optional(),
+          purchasePrice: z.number().optional(),
           fit: z.string().optional(),
           sleeve: z.string().optional(),
           neckType: z.string().optional(),
           occasion: z.string().optional(),
           tone: z.string().optional(),
+          season: z.string().optional(),
+          formality: z.string().optional(),
+          condition: z.string().optional(),
+          isArchived: z.number().optional(),
+          wearCount: z.number().optional(),
           confidence: z.number().optional(),
+          notes: z.string().optional(),
         }),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
-      const updated = await updateWardrobeItem(input.id, uid, input.patch);
+      const patchData: any = { ...input.patch };
+      if (input.patch.purchasePrice !== undefined) {
+        patchData.purchasePrice = String(input.patch.purchasePrice);
+      }
+      const updated = await updateWardrobeItem(input.id, uid, patchData);
       if (!updated) {
         throw new Error("Wardrobe item not found or unauthorized");
       }

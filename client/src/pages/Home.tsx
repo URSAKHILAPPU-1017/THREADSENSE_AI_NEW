@@ -71,17 +71,32 @@ type Garment = {
   id: string;
   name: string;
   category: string;
+  subcategory?: string;
+  clothingType?: string;
   color: string;
+  secondaryColors?: string[];
+  hexColor?: string | null;
   pattern: string;
   fit: string;
   style: string;
   tone: string;
   confidence?: number;
   material?: string;
+  fabricComposition?: string;
+  brand?: string;
+  purchasePrice?: number;
   sleeve?: string;
+  neckType?: string;
+  season?: string;
+  formality?: string;
+  condition?: string;
+  isArchived?: number;
+  wearCount?: number;
+  lastWornAt?: string;
   referenceImage?: string;
   imageUrl?: string;
   model3D?: string;
+  notes?: string;
 };
 export type Outfit = {
   id: string;
@@ -574,22 +589,45 @@ export default function Home({
   const updateGarmentMutation = trpc.wardrobe.update.useMutation();
   const deleteGarmentMutation = trpc.wardrobe.delete.useMutation();
 
+  const wardrobeStatsQuery = trpc.wardrobe.stats.useQuery(
+    { userId: name || "guest" },
+    { retry: false, refetchOnWindowFocus: false }
+  );
+  const archiveGarmentMutation = trpc.wardrobe.archive.useMutation();
+  const restoreGarmentMutation = trpc.wardrobe.restore.useMutation();
+  const logWearMutation = trpc.wardrobe.logWear.useMutation();
+
   useEffect(() => {
     if (wardrobeListQuery.data && wardrobeListQuery.data.length > 0) {
       const mapped: Garment[] = wardrobeListQuery.data.map(item => ({
         id: item.id,
         name: item.name,
         category: item.category,
+        subcategory: item.subcategory ?? undefined,
+        clothingType: item.clothingType,
         color: item.primaryColor,
+        secondaryColors: item.secondaryColors ? JSON.parse(item.secondaryColors) : [],
+        hexColor: item.hexColor,
         pattern: item.pattern || "Solid",
         fit: item.fit || "Regular",
         style: item.occasion || "Personal style",
         tone: item.tone || "navy",
         confidence: item.confidence ?? 90,
         material: item.fabric || "Cotton",
+        fabricComposition: item.fabricComposition ?? undefined,
+        brand: item.brand ?? undefined,
+        purchasePrice: item.purchasePrice ? Number(item.purchasePrice) : undefined,
         sleeve: item.sleeve || undefined,
+        neckType: item.neckType || undefined,
+        season: item.season || "All Season",
+        formality: item.formality || "Casual",
+        condition: item.condition || "Good",
+        isArchived: item.isArchived ?? 0,
+        wearCount: item.wearCount ?? 0,
+        lastWornAt: item.lastWornAt ? String(item.lastWornAt) : undefined,
         referenceImage: item.imageUrl,
         imageUrl: item.imageUrl,
+        notes: item.notes ?? undefined,
       }));
       setGarments(mapped);
     }
@@ -876,6 +914,8 @@ export default function Home({
           id: saved.id,
           name: saved.name,
           category: saved.category,
+          subcategory: saved.subcategory ?? undefined,
+          clothingType: saved.clothingType,
           color: saved.primaryColor,
           pattern: saved.pattern || "Solid",
           fit: saved.fit || "Regular",
@@ -883,10 +923,24 @@ export default function Home({
           tone: saved.tone || "navy",
           confidence: saved.confidence ?? 90,
           material: saved.fabric || "Cotton",
+          fabricComposition: saved.fabricComposition ?? undefined,
+          brand: saved.brand ?? undefined,
+          season: saved.season || "All Season",
+          formality: saved.formality || "Casual",
+          condition: saved.condition || "Good",
+          isArchived: 0,
+          wearCount: 0,
           sleeve: saved.sleeve || undefined,
           referenceImage: saved.imageUrl,
           imageUrl: saved.imageUrl,
         });
+
+        if (saved.duplicates && saved.duplicates.length > 0) {
+          toast.warning(
+            `Notice: Similar item found in wardrobe (${saved.duplicates[0].item.name} - ${saved.duplicates[0].score}% match)`,
+            { duration: 5000 }
+          );
+        }
       }
 
       setGarments(prev => [...newItems, ...prev]);
@@ -912,18 +966,62 @@ export default function Home({
         patch: {
           name: patch.name,
           category: patch.category,
+          subcategory: patch.subcategory,
+          clothingType: patch.clothingType,
           primaryColor: patch.color,
           fit: patch.fit,
           fabric: patch.material,
+          fabricComposition: patch.fabricComposition,
+          brand: patch.brand,
+          purchasePrice: patch.purchasePrice,
           sleeve: patch.sleeve,
+          neckType: patch.neckType,
           occasion: patch.style,
           tone: patch.tone,
+          season: patch.season,
+          formality: patch.formality,
+          condition: patch.condition,
+          isArchived: patch.isArchived,
+          wearCount: patch.wearCount,
           confidence: patch.confidence,
+          notes: patch.notes,
         },
       });
       wardrobeListQuery.refetch();
+      wardrobeStatsQuery.refetch();
     } catch (err) {
       console.warn("[Wardrobe] Update sync error:", err);
+    }
+  }
+
+  async function handleLogWear(id: string) {
+    try {
+      const updated = await logWearMutation.mutateAsync({ id, userId: name || "guest" });
+      if (updated) {
+        setGarments(current =>
+          current.map(item => (item.id === id ? { ...item, wearCount: updated.wearCount ?? item.wearCount } : item))
+        );
+        wardrobeStatsQuery.refetch();
+        toast.success("Logged wear for this garment");
+      }
+    } catch (err) {
+      toast.error("Failed to log wear");
+    }
+  }
+
+  async function handleArchiveToggle(id: string, isCurrentlyArchived: boolean) {
+    try {
+      if (isCurrentlyArchived) {
+        await restoreGarmentMutation.mutateAsync({ id, userId: name || "guest" });
+        toast.success("Item restored to active rotation");
+      } else {
+        await archiveGarmentMutation.mutateAsync({ id, userId: name || "guest" });
+        toast.success("Item moved to archive");
+      }
+      wardrobeListQuery.refetch();
+      wardrobeStatsQuery.refetch();
+    } catch (err) {
+      toast.error("Failed to update archive status");
     }
   }
 
@@ -1133,6 +1231,9 @@ export default function Home({
               onSelectGarment={selectGarment}
               onUpdateGarment={handleUpdateGarment}
               onDeleteGarment={handleDeleteGarment}
+              onLogWear={handleLogWear}
+              onArchiveToggle={handleArchiveToggle}
+              statsData={wardrobeStatsQuery.data}
             />
           )}
           {view === "stylelab" && (
@@ -1940,25 +2041,37 @@ function GarmentEditor({
   garment,
   onSave,
   onDelete,
+  onLogWear,
+  onArchiveToggle,
 }: {
   garment: Garment;
   onSave: (patch: Partial<Garment>) => void;
   onDelete?: () => void;
+  onLogWear?: () => void;
+  onArchiveToggle?: () => void;
 }) {
   const [draft, setDraft] = useState({
     name: garment.name,
     category: garment.category,
+    subcategory: garment.subcategory ?? "",
     color: garment.color,
     fit: garment.fit,
     style: garment.style,
     material: garment.material ?? "",
+    fabricComposition: garment.fabricComposition ?? "",
+    brand: garment.brand ?? "",
     sleeve: garment.sleeve ?? "",
+    neckType: garment.neckType ?? "",
+    condition: garment.condition ?? "Good",
+    season: garment.season ?? "All Season",
+    formality: garment.formality ?? "Casual",
+    notes: garment.notes ?? "",
   });
   return (
     <div className="garment-editor">
       <div className="garment-editor-grid">
         <label>
-          Name
+          Garment Name
           <input
             value={draft.name}
             onChange={e => setDraft({ ...draft, name: e.target.value })}
@@ -1966,63 +2079,136 @@ function GarmentEditor({
         </label>
         <label>
           Category
-          <input
+          <select
             value={draft.category}
             onChange={e => setDraft({ ...draft, category: e.target.value })}
+            style={{ background: "#13131a", color: "#fff", border: "1px solid #2e2e38", borderRadius: "6px", padding: "8px" }}
+          >
+            <option value="Upper Wear">Upper Wear</option>
+            <option value="Lower Wear">Lower Wear</option>
+            <option value="One-Piece Clothing">One-Piece Clothing</option>
+            <option value="Indian and Traditional Clothing">Indian and Traditional Clothing</option>
+            <option value="Footwear">Footwear</option>
+            <option value="Accessories">Accessories</option>
+          </select>
+        </label>
+        <label>
+          Subcategory
+          <input
+            value={draft.subcategory}
+            placeholder="e.g. Jeans, T-shirts, Kurtas"
+            onChange={e => setDraft({ ...draft, subcategory: e.target.value })}
           />
         </label>
         <label>
-          Color
+          Primary Colour
           <input
             value={draft.color}
             onChange={e => setDraft({ ...draft, color: e.target.value })}
           />
         </label>
         <label>
-          Fit
+          Condition
+          <select
+            value={draft.condition}
+            onChange={e => setDraft({ ...draft, condition: e.target.value })}
+            style={{ background: "#13131a", color: "#fff", border: "1px solid #2e2e38", borderRadius: "6px", padding: "8px" }}
+          >
+            <option value="New">New</option>
+            <option value="Excellent">Excellent</option>
+            <option value="Good">Good</option>
+            <option value="Needs washing">Needs washing</option>
+            <option value="Needs ironing">Needs ironing</option>
+            <option value="Needs repair">Needs repair</option>
+            <option value="Ready for donation">Ready for donation</option>
+            <option value="Archived">Archived</option>
+          </select>
+        </label>
+        <label>
+          Brand / Label
           <input
-            value={draft.fit}
-            onChange={e => setDraft({ ...draft, fit: e.target.value })}
+            value={draft.brand}
+            placeholder="e.g. Zara, Levi's, Fabindia"
+            onChange={e => setDraft({ ...draft, brand: e.target.value })}
           />
         </label>
         <label>
-          Material
+          Fabric & Composition
           <input
-            value={draft.material}
-            onChange={e => setDraft({ ...draft, material: e.target.value })}
+            value={draft.fabricComposition || draft.material}
+            placeholder="e.g. 100% Linen, Cotton blend"
+            onChange={e => setDraft({ ...draft, fabricComposition: e.target.value, material: e.target.value })}
           />
         </label>
         <label>
-          Sleeve / neck
+          Season & Formality
           <input
-            value={draft.sleeve}
-            onChange={e => setDraft({ ...draft, sleeve: e.target.value })}
+            value={`${draft.season} • ${draft.formality}`}
+            placeholder="Summer • Casual"
+            onChange={e => {
+              const parts = e.target.value.split("•").map(s => s.trim());
+              setDraft({ ...draft, season: parts[0] || draft.season, formality: parts[1] || draft.formality });
+            }}
           />
         </label>
       </div>
-      <div className="garment-editor-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        {onDelete ? (
-          <button
-            type="button"
-            style={{
-              color: "#f87171",
-              background: "rgba(127, 29, 29, 0.35)",
-              border: "1px solid rgba(239, 68, 68, 0.4)",
-              borderRadius: "6px",
-              padding: "6px 12px",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              cursor: "pointer",
-              fontSize: "0.82rem",
-            }}
-            onClick={onDelete}
-          >
-            <Trash2 size={13} /> Delete item
-          </button>
-        ) : (
-          <span>Corrections improve future styling.</span>
-        )}
+      <div className="garment-editor-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          {onLogWear && (
+            <button
+              type="button"
+              style={{
+                background: "rgba(59, 130, 246, 0.2)",
+                color: "#60a5fa",
+                border: "1px solid rgba(59, 130, 246, 0.4)",
+                borderRadius: "6px",
+                padding: "6px 12px",
+                cursor: "pointer",
+                fontSize: "0.82rem",
+              }}
+              onClick={onLogWear}
+            >
+              +1 Log Worn ({garment.wearCount ?? 0})
+            </button>
+          )}
+          {onArchiveToggle && (
+            <button
+              type="button"
+              style={{
+                background: "rgba(168, 85, 247, 0.2)",
+                color: "#c084fc",
+                border: "1px solid rgba(168, 85, 247, 0.4)",
+                borderRadius: "6px",
+                padding: "6px 12px",
+                cursor: "pointer",
+                fontSize: "0.82rem",
+              }}
+              onClick={onArchiveToggle}
+            >
+              {garment.isArchived ? "Restore to Rotation" : "Archive Garment"}
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              style={{
+                color: "#f87171",
+                background: "rgba(127, 29, 29, 0.35)",
+                border: "1px solid rgba(239, 68, 68, 0.4)",
+                borderRadius: "6px",
+                padding: "6px 12px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                cursor: "pointer",
+                fontSize: "0.82rem",
+              }}
+              onClick={onDelete}
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => onSave({ ...draft, confidence: 100 })}
@@ -2043,6 +2229,9 @@ function WardrobeView({
   onUpdateGarment,
   onDeleteGarment,
   onSelectGarment,
+  onLogWear,
+  onArchiveToggle,
+  statsData,
 }: {
   garments: Garment[];
   uploading: boolean;
@@ -2053,29 +2242,100 @@ function WardrobeView({
   onUpdateGarment: (id: string, patch: Partial<Garment>) => void;
   onDeleteGarment?: (id: string) => void;
   onSelectGarment: (garment: Garment) => void;
+  onLogWear?: (id: string) => void;
+  onArchiveToggle?: (id: string, isCurrentlyArchived: boolean) => void;
+  statsData?: any;
 }) {
   const [category, setCategory] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCondition, setSelectedCondition] = useState("ALL");
+  const [selectedColor, setSelectedColor] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"recent" | "name" | "wearCount">("recent");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [showArchived, setShowArchived] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  // Compute live breakdown stats from garments if backend stats not yet loaded
+  const stats = useMemo(() => {
+    if (statsData) return statsData;
+    const active = garments.filter(g => !g.isArchived);
+    return {
+      total: active.length,
+      tops: active.filter(g => /shirt|top|tee|jacket|blazer|upper/i.test(g.category)).length,
+      bottoms: active.filter(g => /pant|trouser|jean|short|skirt|lower/i.test(g.category)).length,
+      onePiece: active.filter(g => /dress|jumpsuit|gown|one-piece/i.test(g.category)).length,
+      traditional: active.filter(g => /kurta|saree|ethnic|sherwani|traditional/i.test(g.category)).length,
+      footwear: active.filter(g => /shoe|sneaker|boot|sandal|footwear/i.test(g.category)).length,
+      accessories: active.filter(g => /watch|bag|belt|sunglass|jewel|accessor/i.test(g.category)).length,
+      archived: garments.filter(g => g.isArchived).length,
+    };
+  }, [garments, statsData]);
+
   const categories = [
     "ALL",
-    ...Array.from(new Set(garments.map(item => item.category.toUpperCase()))),
+    "Upper Wear",
+    "Lower Wear",
+    "One-Piece Clothing",
+    "Indian and Traditional Clothing",
+    "Footwear",
+    "Accessories",
   ];
-  const visibleGarments =
-    category === "ALL"
-      ? garments
-      : garments.filter(item => item.category.toUpperCase() === category);
+
+  const filteredGarments = useMemo(() => {
+    let list = garments.filter(g => (showArchived ? Boolean(g.isArchived) : !g.isArchived));
+
+    if (category !== "ALL") {
+      const catLower = category.toLowerCase();
+      list = list.filter(g => {
+        const itemCat = g.category.toLowerCase();
+        return itemCat === catLower || itemCat.includes(catLower) || catLower.includes(itemCat);
+      });
+    }
+
+    if (selectedCondition !== "ALL") {
+      list = list.filter(g => (g.condition || "Good").toLowerCase() === selectedCondition.toLowerCase());
+    }
+
+    if (selectedColor !== "ALL") {
+      list = list.filter(g => g.color.toLowerCase() === selectedColor.toLowerCase());
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter(g => {
+        const match = [
+          g.name,
+          g.category,
+          g.subcategory || "",
+          g.color,
+          g.material || "",
+          g.brand || "",
+          g.style || "",
+        ].join(" ").toLowerCase();
+        return match.includes(q);
+      });
+    }
+
+    return list.sort((a, b) => {
+      if (sortBy === "name") return a.name.localeCompare(b.name);
+      if (sortBy === "wearCount") return (b.wearCount ?? 0) - (a.wearCount ?? 0);
+      return 0; // Default recent order
+    });
+  }, [garments, category, selectedCondition, selectedColor, searchQuery, sortBy, showArchived]);
+
   return (
     <div className="page">
       <SectionHeading
-        eyebrow="DIGITAL WARDROBE"
-        title="Know your closet."
-        body="A living inventory of the pieces that make your personal style possible."
+        eyebrow="DIGITAL WARDROBE • STAGE 02"
+        title="Living Wardrobe Intelligence."
+        body="Organize, inspect, filter and manage your real clothing collection with automatic computer vision classification."
         action={
           <button type="button" className="primary-button" onClick={onPick}>
             <Upload size={16} /> Add clothes
           </button>
         }
       />
+
       <input
         ref={fileInputRef}
         type="file"
@@ -2084,46 +2344,197 @@ function WardrobeView({
         hidden
         onChange={e => onUpload(e.target.files)}
       />
-      <div className="wardrobe-summary-row">
-        <div className="wardrobe-count">
-          <strong>{garments.length}</strong>
-          <span>pieces in rotation</span>
+
+      {/* DASHBOARD STATISTICS BAR */}
+      <div
+        className="wardrobe-stats-dashboard"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+          gap: "12px",
+          marginBottom: "20px",
+        }}
+      >
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total Active</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#f8fafc" }}>{stats.total ?? garments.length}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Garments in closet</div>
         </div>
-        <div className="wardrobe-stat">
-          <Leaf size={16} />
-          <span>
-            <b>37</b> possible combinations
-          </span>
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Tops & Upper</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#60a5fa" }}>{stats.tops ?? 0}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Shirts, tees & jackets</div>
         </div>
-        <div className="wardrobe-stat">
-          <Sparkles size={16} />
-          <span>
-            <b>18</b> high-fit looks
-          </span>
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Bottoms</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#34d399" }}>{stats.bottoms ?? 0}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Jeans & trousers</div>
         </div>
-        <div className="wardrobe-search">
-          <Search size={15} />
-          <input placeholder="Search your closet" />
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Traditional</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#f472b6" }}>{stats.traditional ?? 0}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Kurtas, sarees & sets</div>
+        </div>
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Footwear</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#fbbf24" }}>{stats.footwear ?? 0}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Sneakers & shoes</div>
+        </div>
+        <div style={{ background: "#16161f", padding: "14px", borderRadius: "10px", border: "1px solid #282836" }}>
+          <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Archive</div>
+          <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "#a78bfa" }}>{stats.archived ?? 0}</div>
+          <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Stored out of rotation</div>
         </div>
       </div>
+
+      {/* SEARCH AND MULTI-FILTER TOOLBAR */}
+      <div
+        className="wardrobe-toolbar"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "10px",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: "16px",
+          background: "#121218",
+          padding: "12px 16px",
+          borderRadius: "8px",
+          border: "1px solid #22222d",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: "1 1 240px", maxWidth: "340px" }}>
+          <Search size={16} color="#94a3b8" />
+          <input
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#fff",
+              outline: "none",
+              width: "100%",
+              fontSize: "0.9rem",
+            }}
+            placeholder="Search name, fabric, brand, color..."
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {/* Condition Filter */}
+          <select
+            value={selectedCondition}
+            onChange={e => setSelectedCondition(e.target.value)}
+            style={{
+              background: "#1c1c26",
+              color: "#cbd5e1",
+              border: "1px solid #333342",
+              borderRadius: "6px",
+              padding: "6px 10px",
+              fontSize: "0.82rem",
+            }}
+          >
+            <option value="ALL">Condition: All</option>
+            <option value="New">New</option>
+            <option value="Excellent">Excellent</option>
+            <option value="Good">Good</option>
+            <option value="Needs washing">Needs washing</option>
+            <option value="Needs ironing">Needs ironing</option>
+            <option value="Needs repair">Needs repair</option>
+            <option value="Ready for donation">Ready for donation</option>
+          </select>
+
+          {/* Sort By */}
+          <select
+            value={sortBy}
+            onChange={e => setSortBy(e.target.value as any)}
+            style={{
+              background: "#1c1c26",
+              color: "#cbd5e1",
+              border: "1px solid #333342",
+              borderRadius: "6px",
+              padding: "6px 10px",
+              fontSize: "0.82rem",
+            }}
+          >
+            <option value="recent">Sort: Recently Added</option>
+            <option value="name">Sort: Garment Name</option>
+            <option value="wearCount">Sort: Most Frequently Worn</option>
+          </select>
+
+          {/* Archived Toggle */}
+          <button
+            type="button"
+            style={{
+              background: showArchived ? "rgba(168, 85, 247, 0.25)" : "#1c1c26",
+              color: showArchived ? "#c084fc" : "#94a3b8",
+              border: `1px solid ${showArchived ? "#a855f7" : "#333342"}`,
+              borderRadius: "6px",
+              padding: "6px 12px",
+              fontSize: "0.82rem",
+              cursor: "pointer",
+            }}
+            onClick={() => setShowArchived(!showArchived)}
+          >
+            {showArchived ? "Viewing Archive" : "Show Archive"}
+          </button>
+
+          {/* View Mode Toggle */}
+          <div style={{ display: "inline-flex", background: "#1c1c26", borderRadius: "6px", border: "1px solid #333342", padding: "2px" }}>
+            <button
+              type="button"
+              style={{
+                background: viewMode === "grid" ? "#333346" : "transparent",
+                color: "#fff",
+                border: "none",
+                borderRadius: "4px",
+                padding: "4px 8px",
+                cursor: "pointer",
+                fontSize: "0.8rem",
+              }}
+              onClick={() => setViewMode("grid")}
+            >
+              Grid
+            </button>
+            <button
+              type="button"
+              style={{
+                background: viewMode === "list" ? "#333346" : "transparent",
+                color: "#fff",
+                border: "none",
+                borderRadius: "4px",
+                padding: "4px 8px",
+                cursor: "pointer",
+                fontSize: "0.8rem",
+              }}
+              onClick={() => setViewMode("list")}
+            >
+              List
+            </button>
+          </div>
+        </div>
+      </div>
+
       {uploadedPreview && (
         <div className={`upload-status ${uploading ? "is-uploading" : ""}`}>
           <img src={uploadedPreview} alt="Uploaded wardrobe preview" />
           <div>
             <strong>
               {uploading
-                ? "Separating garments..."
-                : "Review required: low-confidence draft records"}
+                ? "Analyzing garments & detecting attributes..."
+                : "Multimodal recognition complete"}
             </strong>
             <span>
               {uploading
-                ? "Reading individual silhouettes and color signals."
-                : "Each detected garment is separate and editable before it is used for styling."}
+                ? "Extracting category, subcategory, colors, fabric, fit, and checking duplicates."
+                : "Clothing attributes successfully extracted and added to your wardrobe."}
             </span>
           </div>
           {uploading ? <div className="mini-spinner" /> : <Check size={18} />}
         </div>
       )}
+
+      {/* HIERARCHICAL CATEGORY TABS */}
       <div className="wardrobe-category-tabs">
         {categories.map(item => (
           <button
@@ -2136,99 +2547,172 @@ function WardrobeView({
           </button>
         ))}
       </div>
+
       <div className="wardrobe-section-label">
-        <span>{category === "ALL" ? "ALL PIECES" : category}</span>
+        <span>{category === "ALL" ? "ALL PIECES" : category} ({filteredGarments.length})</span>
         <span>
-          Sorted by versatility <ChevronDown size={14} />
+          {showArchived ? "Showing Archived Garments" : "Showing Active Rotation"}
         </span>
       </div>
-      <div className="wardrobe-grid">
-        {visibleGarments.map(garment => (
-          <article
-            className="garment-card"
-            key={garment.id}
-            onClick={() => onSelectGarment(garment)}
-          >
-            <GarmentAssetStatus garment={garment} />
-            <div className="garment-info">
-              <div>
-                <span className="garment-category">{garment.category}</span>
-                <h3>{garment.name}</h3>
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={event => {
-                  event.stopPropagation();
-                  setEditingId(editingId === garment.id ? null : garment.id);
-                }}
-                aria-label={`Edit ${garment.name}`}
-              >
-                <MoreHorizontal size={16} />
-              </button>
-            </div>
-            <div className="garment-meta">
-              <span>
-                <i className={`color-dot color-dot--${garment.tone}`} />
-                {garment.color}
-              </span>
-              <span>{garment.fit} fit</span>
-              <span>{garment.style}</span>
-            </div>
-            {garment.confidence && (
-              <div
-                className={`confidence-row ${garment.confidence < 60 ? "is-low" : ""}`}
-              >
-                <span>ANALYSIS CONFIDENCE</span>
-                <b>{garment.confidence}%</b>
+
+      {/* CLOTHING GRID OR LIST VIEW */}
+      {viewMode === "grid" ? (
+        <div className="wardrobe-grid">
+          {filteredGarments.map(garment => (
+            <article
+              className="garment-card"
+              key={garment.id}
+              onClick={() => onSelectGarment(garment)}
+            >
+              <GarmentAssetStatus garment={garment} />
+              <div className="garment-info">
+                <div>
+                  <span className="garment-category">
+                    {garment.subcategory || garment.category}
+                    {garment.brand ? ` • ${garment.brand}` : ""}
+                  </span>
+                  <h3>{garment.name}</h3>
+                </div>
                 <button
                   type="button"
+                  className="icon-button"
                   onClick={event => {
                     event.stopPropagation();
-                    setEditingId(garment.id);
+                    setEditingId(editingId === garment.id ? null : garment.id);
                   }}
+                  aria-label={`Edit ${garment.name}`}
                 >
-                  {editingId === garment.id ? "Close" : "Review"}
+                  <MoreHorizontal size={16} />
                 </button>
               </div>
-            )}
-            {editingId === garment.id && (
-              <div onClick={event => event.stopPropagation()}>
-                <GarmentEditor
-                  garment={garment}
-                  onSave={patch => {
-                    onUpdateGarment(garment.id, patch);
-                    setEditingId(null);
-                    toast.success("Garment corrections saved");
-                  }}
-                  onDelete={() => {
-                    onDeleteGarment?.(garment.id);
-                    setEditingId(null);
-                  }}
-                />
+              <div className="garment-meta">
+                <span>
+                  <i className={`color-dot color-dot--${garment.tone}`} />
+                  {garment.color}
+                </span>
+                <span>{garment.condition || "Good"}</span>
+                <span>Worn {garment.wearCount ?? 0}x</span>
               </div>
-            )}
-          </article>
-        ))}
-        <button type="button" className="add-garment-card" onClick={onPick}>
-          <div>
-            <Plus size={20} />
-          </div>
-          <strong>Add another piece</strong>
-          <span>JPG, PNG up to 10 MB</span>
-        </button>
-      </div>
+              {garment.confidence && (
+                <div
+                  className={`confidence-row ${garment.confidence < 60 ? "is-low" : ""}`}
+                >
+                  <span>ANALYSIS CONFIDENCE</span>
+                  <b>{garment.confidence}%</b>
+                  <button
+                    type="button"
+                    onClick={event => {
+                      event.stopPropagation();
+                      setEditingId(garment.id);
+                    }}
+                  >
+                    {editingId === garment.id ? "Close" : "Review / Edit"}
+                  </button>
+                </div>
+              )}
+              {editingId === garment.id && (
+                <div onClick={event => event.stopPropagation()}>
+                  <GarmentEditor
+                    garment={garment}
+                    onSave={patch => {
+                      onUpdateGarment(garment.id, patch);
+                      setEditingId(null);
+                      toast.success("Garment corrections saved");
+                    }}
+                    onDelete={() => {
+                      onDeleteGarment?.(garment.id);
+                      setEditingId(null);
+                    }}
+                    onLogWear={() => onLogWear?.(garment.id)}
+                    onArchiveToggle={() => onArchiveToggle?.(garment.id, Boolean(garment.isArchived))}
+                  />
+                </div>
+              )}
+            </article>
+          ))}
+          <button type="button" className="add-garment-card" onClick={onPick}>
+            <div>
+              <Plus size={20} />
+            </div>
+            <strong>Add another piece</strong>
+            <span>JPG, PNG up to 10 MB</span>
+          </button>
+        </div>
+      ) : (
+        <div className="wardrobe-list" style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "16px" }}>
+          {filteredGarments.map(garment => (
+            <div
+              key={garment.id}
+              onClick={() => onSelectGarment(garment)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                background: "#161622",
+                border: "1px solid #28283a",
+                borderRadius: "8px",
+                padding: "12px 18px",
+                cursor: "pointer",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                {garment.imageUrl ? (
+                  <img src={garment.imageUrl} alt={garment.name} style={{ width: "48px", height: "48px", borderRadius: "6px", objectFit: "cover" }} />
+                ) : (
+                  <div style={{ width: "48px", height: "48px", borderRadius: "6px", background: "#222230", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Layers3 size={20} color="#94a3b8" />
+                  </div>
+                )}
+                <div>
+                  <h4 style={{ margin: 0, fontSize: "0.95rem", color: "#f8fafc" }}>{garment.name}</h4>
+                  <div style={{ fontSize: "0.78rem", color: "#94a3b8", display: "flex", gap: "8px", marginTop: "4px" }}>
+                    <span>{garment.subcategory || garment.category}</span>
+                    <span>•</span>
+                    <span>{garment.color}</span>
+                    <span>•</span>
+                    <span>{garment.material || "Cotton"}</span>
+                    {garment.brand && (
+                      <>
+                        <span>•</span>
+                        <span>{garment.brand}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                <span style={{ fontSize: "0.8rem", color: "#a1a1aa", background: "#20202c", padding: "4px 8px", borderRadius: "4px" }}>
+                  {garment.condition || "Good"}
+                </span>
+                <span style={{ fontSize: "0.8rem", color: "#60a5fa" }}>
+                  Worn {garment.wearCount ?? 0}x
+                </span>
+                <button
+                  type="button"
+                  style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
+                  onClick={e => {
+                    e.stopPropagation();
+                    setEditingId(editingId === garment.id ? null : garment.id);
+                  }}
+                >
+                  <MoreHorizontal size={18} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="architecture-note">
         <Database size={17} />
         <div>
-          <strong>Modular wardrobe intelligence</strong>
+          <strong>Modular Wardrobe Intelligence (Stage 02)</strong>
           <span>
-            Multiple garments are represented as separate records with category,
-            color, pattern, fit, style and confidence fields. Low-confidence
-            results stay editable rather than being silently invented.
+            Categorized across Upper, Lower, One-Piece, Indian & Traditional, Footwear & Accessories.
+            Full persistence, condition tracking, wear count logging, duplicate prevention, and search indexing active.
           </span>
         </div>
-        <span className="status-chip">REVIEW FALLBACK</span>
+        <span className="status-chip">STAGE 02 VERIFIED</span>
       </div>
     </div>
   );

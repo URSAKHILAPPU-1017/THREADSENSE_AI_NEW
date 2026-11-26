@@ -1,5 +1,208 @@
 export type RefinementGender = "Male" | "Female" | "Other / Prefer not to say";
 
+export const CLOTHING_HIERARCHY = {
+  "Upper Wear": [
+    "T-shirts",
+    "Shirts",
+    "Polo shirts",
+    "Tops",
+    "Blouses",
+    "Sweaters",
+    "Hoodies",
+    "Sweatshirts",
+    "Jackets",
+    "Blazers",
+    "Coats",
+    "Cardigans",
+  ],
+  "Lower Wear": [
+    "Jeans",
+    "Trousers",
+    "Formal pants",
+    "Casual pants",
+    "Shorts",
+    "Skirts",
+    "Leggings",
+    "Joggers",
+  ],
+  "One-Piece Clothing": [
+    "Dresses",
+    "Jumpsuits",
+    "Rompers",
+    "Gowns",
+  ],
+  "Indian and Traditional Clothing": [
+    "Kurta",
+    "Kurti",
+    "Salwar",
+    "Churidar",
+    "Saree",
+    "Lehenga",
+    "Sherwani",
+    "Dhoti",
+    "Ethnic jackets",
+    "Traditional sets",
+  ],
+  "Footwear": [
+    "Sneakers",
+    "Formal shoes",
+    "Casual shoes",
+    "Sandals",
+    "Slippers",
+    "Boots",
+    "Heels",
+    "Sports shoes",
+  ],
+  "Accessories": [
+    "Watches",
+    "Belts",
+    "Bags",
+    "Handbags",
+    "Sunglasses",
+    "Caps",
+    "Hats",
+    "Scarves",
+    "Jewellery",
+  ],
+} as const;
+
+export type MainCategory = keyof typeof CLOTHING_HIERARCHY;
+
+export const STANDARD_COLORS = [
+  { name: "Black", hex: "#181820", tone: "black" },
+  { name: "White", hex: "#f8fafc", tone: "white" },
+  { name: "Grey", hex: "#64748b", tone: "charcoal" },
+  { name: "Red", hex: "#dc2626", tone: "oxblood" },
+  { name: "Blue", hex: "#2563eb", tone: "navy" },
+  { name: "Navy", hex: "#1e3a8a", tone: "navy" },
+  { name: "Green", hex: "#16a34a", tone: "olive" },
+  { name: "Yellow", hex: "#eab308", tone: "beige" },
+  { name: "Orange", hex: "#f97316", tone: "oxblood" },
+  { name: "Pink", hex: "#ec4899", tone: "rose" },
+  { name: "Purple", hex: "#9333ea", tone: "rose" },
+  { name: "Brown", hex: "#78350f", tone: "beige" },
+  { name: "Beige", hex: "#d6c7a1", tone: "beige" },
+  { name: "Cream", hex: "#fef3c7", tone: "white" },
+  { name: "Maroon", hex: "#831843", tone: "oxblood" },
+  { name: "Olive", hex: "#4d7c0f", tone: "olive" },
+  { name: "Multicolour", hex: "#6366f1", tone: "navy" },
+] as const;
+
+export const CLOTHING_CONDITIONS = [
+  "New",
+  "Excellent",
+  "Good",
+  "Needs washing",
+  "Needs ironing",
+  "Needs repair",
+  "Damaged",
+  "Ready for donation",
+  "Archived",
+] as const;
+
+export type ClothingCondition = (typeof CLOTHING_CONDITIONS)[number];
+
+export const SEASONS = [
+  "All-Season",
+  "Summer",
+  "Winter",
+  "Monsoon",
+  "Spring",
+  "Autumn",
+] as const;
+
+export const FORMALITIES = [
+  "Casual",
+  "Smart Casual",
+  "Business Casual",
+  "Formal / Black Tie",
+  "Traditional / Festive",
+  "Athletic / Sportswear",
+  "Lounge / Sleepwear",
+] as const;
+
+export type DuplicateMatch<T> = {
+  item: T;
+  score: number;
+  reason: string;
+};
+
+export function findPotentialDuplicates<T extends { id?: string; name: string; category: string; subcategory?: string | null; primaryColor: string; pattern?: string | null; fabric?: string | null }>(
+  newItem: { name?: string; category?: string; subcategory?: string; primaryColor?: string; pattern?: string; fabric?: string },
+  existingItems: T[],
+  minScore: number = 60
+): DuplicateMatch<T>[] {
+  const norm = (s?: string | null) => (s || "").trim().toLowerCase();
+  const results: DuplicateMatch<T>[] = [];
+
+  for (const item of existingItems) {
+    let score = 0;
+    const reasons: string[] = [];
+
+    // Exact or close name match
+    if (newItem.name && norm(item.name) === norm(newItem.name)) {
+      score += 40;
+      reasons.push("Identical garment name");
+    } else if (newItem.name && (norm(item.name).includes(norm(newItem.name)) || norm(newItem.name).includes(norm(item.name)))) {
+      score += 20;
+      reasons.push("Similar garment name");
+    }
+
+    // Category match
+    const newCat = norm(newItem.category);
+    const itemCat = norm(item.category);
+    if (newCat && itemCat) {
+      if (newCat === itemCat || newCat.includes(itemCat) || itemCat.includes(newCat)) {
+        score += 30;
+        reasons.push("Same category");
+      }
+    }
+
+    // Subcategory match
+    const newSub = norm(newItem.subcategory);
+    const itemSub = norm(item.subcategory);
+    if (newSub && itemSub && newSub === itemSub) {
+      score += 20;
+      reasons.push("Same subcategory");
+    }
+
+    // Primary color match
+    const newColor = norm(newItem.primaryColor);
+    const itemColor = norm(item.primaryColor);
+    if (newColor && itemColor && newColor === itemColor) {
+      score += 25;
+      reasons.push("Matching primary colour");
+    }
+
+    // Pattern match
+    const newPat = norm(newItem.pattern);
+    const itemPat = norm(item.pattern);
+    if (newPat && itemPat && newPat === itemPat) {
+      score += 15;
+      reasons.push("Matching pattern");
+    }
+
+    // Fabric match
+    const newFab = norm(newItem.fabric);
+    const itemFab = norm(item.fabric);
+    if (newFab && itemFab && (newFab.includes(itemFab) || itemFab.includes(newFab))) {
+      score += 10;
+      reasons.push("Matching fabric");
+    }
+
+    const finalScore = Math.min(100, score);
+    if (finalScore >= minScore) {
+      results.push({
+        item,
+        score: finalScore,
+        reason: reasons.join(", "),
+      });
+    }
+  }
+
+  return results.sort((a, b) => b.score - a.score);
+}
+
 export type LowConfidenceGarment = {
   id: string;
   name: string;
