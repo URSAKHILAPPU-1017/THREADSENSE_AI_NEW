@@ -102,10 +102,23 @@ import {
   UserColourProfile,
   InsertUserColourProfile,
   userColourProfiles,
+  userBodyProfiles,
+  UserBodyProfile,
+  InsertUserBodyProfile,
+  outfitRecommendations,
+  OutfitRecommendation,
+  InsertOutfitRecommendation,
 } from "../drizzle/schema";
 
-const LOCAL_DATA_FILE = path.resolve(process.cwd(), ".data", "wardrobe.json");
-const LOCAL_PROFILE_FILE = path.resolve(process.cwd(), ".data", "colour_profiles.json");
+const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
+const LOCAL_DATA_FILE = path.join(LOCAL_DATA_DIR, "wardrobe.json");
+const LOCAL_PROFILE_FILE = path.join(LOCAL_DATA_DIR, "colour_profiles.json");
+
+function ensureDataDir() {
+  if (!fs.existsSync(LOCAL_DATA_DIR)) {
+    fs.mkdirSync(LOCAL_DATA_DIR, { recursive: true });
+  }
+}
 
 function readLocalWardrobe(): WardrobeItem[] {
   try {
@@ -612,6 +625,247 @@ export async function deleteFaceImage(userId: string): Promise<boolean> {
     faceImageUrl: null,
   });
   return true;
+}
+
+// -------------------------------------------------------------
+// STAGE 04: USER BODY PROFILES
+// -------------------------------------------------------------
+const BODY_PROFILES_FILE = path.join(LOCAL_DATA_DIR, "body_profiles.json");
+
+function readLocalBodyProfiles(): UserBodyProfile[] {
+  ensureDataDir();
+  if (!fs.existsSync(BODY_PROFILES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(BODY_PROFILES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalBodyProfiles(profiles: UserBodyProfile[]): void {
+  ensureDataDir();
+  fs.writeFileSync(BODY_PROFILES_FILE, JSON.stringify(profiles, null, 2), "utf-8");
+}
+
+export async function getUserBodyProfile(userId: string): Promise<UserBodyProfile | undefined> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const results = await db
+        .select()
+        .from(userBodyProfiles)
+        .where(eq(userBodyProfiles.userId, userId))
+        .limit(1);
+      return results[0];
+    } catch (err) {
+      console.warn("[Database] MySQL body profile query failed, using local fallback:", err);
+    }
+  }
+  const profiles = readLocalBodyProfiles();
+  return profiles.find(p => p.userId === userId);
+}
+
+export async function upsertUserBodyProfile(profile: InsertUserBodyProfile): Promise<UserBodyProfile> {
+  const db = await getDb();
+  const now = new Date();
+  const fullProfile: UserBodyProfile = {
+    id: profile.id,
+    userId: profile.userId,
+    heightCm: profile.heightCm ?? null,
+    weightKg: profile.weightKg ?? null,
+    preferredUnit: profile.preferredUnit ?? "metric",
+    defaultFitPreference: profile.defaultFitPreference ?? "Regular",
+    categoryFitPreferences: profile.categoryFitPreferences ?? null,
+    measurements: profile.measurements ?? null,
+    proportionNotes: profile.proportionNotes ?? null,
+    sizePreferences: profile.sizePreferences ?? null,
+    isEnabledForRecommendations: profile.isEnabledForRecommendations ?? 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(userBodyProfiles)
+        .values(fullProfile)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...fullProfile,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL body profile upsert failed, storing local fallback:", err);
+    }
+  }
+
+  const all = readLocalBodyProfiles();
+  const idx = all.findIndex(p => p.userId === fullProfile.userId);
+  if (idx >= 0) {
+    all[idx] = fullProfile;
+  } else {
+    all.unshift(fullProfile);
+  }
+  writeLocalBodyProfiles(all);
+  return fullProfile;
+}
+
+export async function deleteUserBodyProfile(userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db.delete(userBodyProfiles).where(eq(userBodyProfiles.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL body profile delete failed:", err);
+    }
+  }
+
+  const all = readLocalBodyProfiles();
+  const filtered = all.filter(p => p.userId !== userId);
+  if (filtered.length !== all.length) {
+    writeLocalBodyProfiles(filtered);
+    return true;
+  }
+  return false;
+}
+
+// -------------------------------------------------------------
+// STAGE 05: OUTFIT RECOMMENDATIONS & FEEDBACK
+// -------------------------------------------------------------
+const OUTFIT_RECOMMENDATIONS_FILE = path.join(LOCAL_DATA_DIR, "recommendations.json");
+
+function readLocalRecommendations(): OutfitRecommendation[] {
+  ensureDataDir();
+  if (!fs.existsSync(OUTFIT_RECOMMENDATIONS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(OUTFIT_RECOMMENDATIONS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalRecommendations(recs: OutfitRecommendation[]): void {
+  ensureDataDir();
+  fs.writeFileSync(OUTFIT_RECOMMENDATIONS_FILE, JSON.stringify(recs, null, 2), "utf-8");
+}
+
+export async function saveOutfitRecommendation(rec: InsertOutfitRecommendation): Promise<OutfitRecommendation> {
+  const db = await getDb();
+  const now = new Date();
+  const fullRec: OutfitRecommendation = {
+    id: rec.id,
+    userId: rec.userId,
+    title: rec.title,
+    occasion: rec.occasion,
+    weatherSummary: rec.weatherSummary ?? null,
+    topGarmentId: rec.topGarmentId ?? null,
+    bottomGarmentId: rec.bottomGarmentId ?? null,
+    shoesGarmentId: rec.shoesGarmentId ?? null,
+    onePieceGarmentId: rec.onePieceGarmentId ?? null,
+    accessoryGarmentIds: rec.accessoryGarmentIds ?? null,
+    score: rec.score ?? 85,
+    reason: rec.reason,
+    colorHarmonyNote: rec.colorHarmonyNote ?? null,
+    fitGuidanceNote: rec.fitGuidanceNote ?? null,
+    stylingApproach: rec.stylingApproach ?? "Best Match",
+    status: rec.status ?? "active",
+    feedback: rec.feedback ?? null,
+    feedbackNote: rec.feedbackNote ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(outfitRecommendations)
+        .values(fullRec)
+        .onDuplicateKeyUpdate({ set: { ...fullRec, updatedAt: now } });
+    } catch (err) {
+      console.warn("[Database] MySQL recommendation save failed, using local fallback:", err);
+    }
+  }
+
+  const all = readLocalRecommendations();
+  const idx = all.findIndex(r => r.id === fullRec.id);
+  if (idx >= 0) all[idx] = fullRec;
+  else all.unshift(fullRec);
+  writeLocalRecommendations(all);
+  return fullRec;
+}
+
+export async function getUserRecommendations(userId: string, status?: string): Promise<OutfitRecommendation[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const q = status
+        ? and(eq(outfitRecommendations.userId, userId), eq(outfitRecommendations.status, status))
+        : eq(outfitRecommendations.userId, userId);
+      return await db.select().from(outfitRecommendations).where(q).orderBy(desc(outfitRecommendations.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL recommendation query failed, reading local:", err);
+    }
+  }
+
+  const all = readLocalRecommendations();
+  return all
+    .filter(r => r.userId === userId && (!status || r.status === status))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export async function updateRecommendationFeedback(
+  id: string,
+  userId: string,
+  feedback: string,
+  feedbackNote?: string,
+  newStatus?: string
+): Promise<OutfitRecommendation | undefined> {
+  const db = await getDb();
+  const now = new Date();
+  const patch: any = { feedback, feedbackNote: feedbackNote ?? null, updatedAt: now };
+  if (newStatus) patch.status = newStatus;
+
+  if (db) {
+    try {
+      await db
+        .update(outfitRecommendations)
+        .set(patch)
+        .where(and(eq(outfitRecommendations.id, id), eq(outfitRecommendations.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL feedback update failed:", err);
+    }
+  }
+
+  const all = readLocalRecommendations();
+  const idx = all.findIndex(r => r.id === id && r.userId === userId);
+  if (idx >= 0) {
+    all[idx] = { ...all[idx], ...patch };
+    writeLocalRecommendations(all);
+    return all[idx];
+  }
+  return undefined;
+}
+
+export async function deleteSavedRecommendation(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .delete(outfitRecommendations)
+        .where(and(eq(outfitRecommendations.id, id), eq(outfitRecommendations.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL recommendation delete failed:", err);
+    }
+  }
+
+  const all = readLocalRecommendations();
+  const filtered = all.filter(r => !(r.id === id && r.userId === userId));
+  if (filtered.length !== all.length) {
+    writeLocalRecommendations(filtered);
+    return true;
+  }
+  return false;
 }
 
 

@@ -515,6 +515,295 @@ export const colourProfileRouter = router({
     }),
 });
 
+import {
+  getUserBodyProfile,
+  upsertUserBodyProfile,
+  deleteUserBodyProfile,
+} from "./db";
+import {
+  normalizeMeasurementsToCm,
+  formatMeasurementsForDisplay,
+  calculateProportionGuidance,
+  estimateSizeAssistance,
+  DEFAULT_CATEGORY_FITS,
+  MeasurementUnit,
+} from "./bodyFitIntelligence";
+
+export const bodyProfileRouter = router({
+  getProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const profile = await getUserBodyProfile(uid);
+      if (!profile) return null;
+
+      let parsedMeasurements = {};
+      let parsedCategoryFits = DEFAULT_CATEGORY_FITS;
+      let parsedSizes = {};
+      try {
+        if (profile.measurements) parsedMeasurements = JSON.parse(profile.measurements);
+        if (profile.categoryFitPreferences) parsedCategoryFits = JSON.parse(profile.categoryFitPreferences);
+        if (profile.sizePreferences) parsedSizes = JSON.parse(profile.sizePreferences);
+      } catch {}
+
+      const unit = (profile.preferredUnit as MeasurementUnit) || "metric";
+      const displayMeasurements = formatMeasurementsForDisplay(parsedMeasurements, unit);
+      const heightVal = profile.heightCm ? Number(profile.heightCm) : undefined;
+      const proportionGuidance = calculateProportionGuidance(parsedMeasurements, heightVal);
+      const sizeAssistance = estimateSizeAssistance(parsedMeasurements, heightVal);
+
+      return {
+        ...profile,
+        measurements: parsedMeasurements,
+        displayMeasurements,
+        categoryFitPreferences: parsedCategoryFits,
+        sizePreferences: parsedSizes,
+        proportionGuidance,
+        sizeAssistance,
+      };
+    }),
+
+  saveProfile: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        height: z.number().optional(), // In user's preferred unit
+        weight: z.number().optional(), // In user's preferred unit
+        preferredUnit: z.enum(["metric", "imperial"]).default("metric"),
+        defaultFitPreference: z.string().default("Regular"),
+        categoryFitPreferences: z.record(z.string(), z.string()).optional(),
+        measurements: z.object({
+          shoulder: z.number().optional(),
+          chest: z.number().optional(),
+          waist: z.number().optional(),
+          hip: z.number().optional(),
+          inseam: z.number().optional(),
+          sleeve: z.number().optional(),
+        }).optional(),
+        sizePreferences: z.record(z.string(), z.string()).optional(),
+        isEnabledForRecommendations: z.number().default(1),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const unit = input.preferredUnit;
+
+      // Convert height and weight to internal cm and kg
+      let heightCm = input.height;
+      if (unit === "imperial" && input.height) {
+        heightCm = Math.round(input.height * 2.54 * 10) / 10;
+      }
+      let weightKg = input.weight;
+      if (unit === "imperial" && input.weight) {
+        weightKg = Math.round(input.weight * 0.45359237 * 10) / 10;
+      }
+
+      const normalizedMeasurements = normalizeMeasurementsToCm(input.measurements ?? {}, unit);
+      const proportionGuidance = calculateProportionGuidance(normalizedMeasurements, heightCm);
+
+      const stamp = Date.now();
+      const saved = await upsertUserBodyProfile({
+        id: `bp-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        heightCm: heightCm ? String(heightCm) : null,
+        weightKg: weightKg ? String(weightKg) : null,
+        preferredUnit: unit,
+        defaultFitPreference: input.defaultFitPreference,
+        categoryFitPreferences: JSON.stringify(input.categoryFitPreferences || DEFAULT_CATEGORY_FITS),
+        measurements: JSON.stringify(normalizedMeasurements),
+        proportionNotes: JSON.stringify(proportionGuidance),
+        sizePreferences: JSON.stringify(input.sizePreferences || {}),
+        isEnabledForRecommendations: input.isEnabledForRecommendations,
+      });
+
+      return {
+        ...saved,
+        measurements: normalizedMeasurements,
+        proportionGuidance,
+      };
+    }),
+
+  toggleRecommendationEffect: publicProcedure
+    .input(z.object({ userId: z.string().optional(), isEnabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const existing = await getUserBodyProfile(uid);
+      if (!existing) throw new Error("No body profile found");
+      return await upsertUserBodyProfile({
+        ...existing,
+        isEnabledForRecommendations: input.isEnabled ? 1 : 0,
+      });
+    }),
+
+  deleteProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const success = await deleteUserBodyProfile(uid);
+      return { success };
+    }),
+});
+
+import {
+  saveOutfitRecommendation,
+  getUserRecommendations,
+  updateRecommendationFeedback,
+  deleteSavedRecommendation,
+} from "./db";
+import {
+  generateCentralRecommendations,
+  evaluateColorHarmony,
+} from "./recommendationEngine";
+
+export const recommendationRouter = router({
+  generate: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        occasion: z.string().default("Casual"),
+        weather: z.object({
+          temperature: z.number().default(24),
+          condition: z.string().default("Sunny"),
+          humidity: z.number().optional(),
+          rainProbability: z.number().optional(),
+          isAvailable: z.boolean().default(true),
+        }).optional(),
+        selectedStyles: z.array(z.string()).default(["Minimal", "Casual"]),
+        gender: z.string().optional(),
+        colorHarmonyApproach: z.string().optional(),
+        enableBodyProfileFit: z.boolean().default(true),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const colourProfile = await getUserColourProfile(uid);
+      const bodyProfile = await getUserBodyProfile(uid);
+      const history = await getUserRecommendations(uid);
+
+      return await generateCentralRecommendations(
+        wardrobe,
+        {
+          occasion: input.occasion,
+          weather: input.weather,
+          selectedStyles: input.selectedStyles,
+          gender: input.gender,
+          colorHarmonyApproach: input.colorHarmonyApproach,
+          enableBodyProfileFit: input.enableBodyProfileFit,
+        },
+        colourProfile,
+        bodyProfile,
+        history
+      );
+    }),
+
+  save: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        title: z.string(),
+        occasion: z.string(),
+        weatherSummary: z.string().optional(),
+        topGarmentId: z.string().optional(),
+        bottomGarmentId: z.string().optional(),
+        shoesGarmentId: z.string().optional(),
+        onePieceGarmentId: z.string().optional(),
+        accessoryGarmentIds: z.array(z.string()).optional(),
+        score: z.number().default(85),
+        reason: z.string(),
+        colorHarmonyNote: z.string().optional(),
+        fitGuidanceNote: z.string().optional(),
+        stylingApproach: z.string().default("Best Match"),
+        status: z.string().default("saved"),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const stamp = Date.now();
+      return await saveOutfitRecommendation({
+        id: `rec-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        title: input.title,
+        occasion: input.occasion,
+        weatherSummary: input.weatherSummary ?? null,
+        topGarmentId: input.topGarmentId ?? null,
+        bottomGarmentId: input.bottomGarmentId ?? null,
+        shoesGarmentId: input.shoesGarmentId ?? null,
+        onePieceGarmentId: input.onePieceGarmentId ?? null,
+        accessoryGarmentIds: input.accessoryGarmentIds ? JSON.stringify(input.accessoryGarmentIds) : null,
+        score: input.score,
+        reason: input.reason,
+        colorHarmonyNote: input.colorHarmonyNote ?? null,
+        fitGuidanceNote: input.fitGuidanceNote ?? null,
+        stylingApproach: input.stylingApproach,
+        status: input.status,
+      });
+    }),
+
+  getSaved: publicProcedure
+    .input(z.object({ userId: z.string().optional(), status: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserRecommendations(uid, input?.status);
+    }),
+
+  submitFeedback: publicProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        userId: z.string().optional(),
+        feedback: z.string(), // 'like', 'dislike', 'favourite', 'not_my_style'
+        feedbackNote: z.string().optional(),
+        status: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const updated = await updateRecommendationFeedback(
+        input.id,
+        uid,
+        input.feedback,
+        input.feedbackNote,
+        input.status
+      );
+      return updated ?? null;
+    }),
+
+  deleteSaved: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await deleteSavedRecommendation(input.id, uid);
+      return { success };
+    }),
+
+  evaluateCustomPairing: publicProcedure
+    .input(
+      z.object({
+        topId: z.string().optional(),
+        bottomId: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const items = await getUserWardrobe(uid, false);
+      const top = items.find(i => i.id === input.topId);
+      const bottom = items.find(i => i.id === input.bottomId);
+
+      if (!top || !bottom) {
+        return { score: 75, harmonyNote: "Pairing requires both top and bottom selection" };
+      }
+
+      const harmony = evaluateColorHarmony(top.primaryColor, bottom.primaryColor);
+      return {
+        score: harmony.score,
+        harmonyNote: harmony.note,
+        approach: harmony.approach,
+      };
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -529,6 +818,8 @@ export const appRouter = router({
   }),
   wardrobe: wardrobeRouter,
   colourProfile: colourProfileRouter,
+  bodyProfile: bodyProfileRouter,
+  recommendation: recommendationRouter,
 });
 
 export type AppRouter = typeof appRouter;

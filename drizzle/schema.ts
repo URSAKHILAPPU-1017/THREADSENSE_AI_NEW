@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { decimal, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -89,3 +89,54 @@ export const userColourProfiles = mysqlTable("user_colour_profiles", {
 
 export type UserColourProfile = typeof userColourProfiles.$inferSelect;
 export type InsertUserColourProfile = typeof userColourProfiles.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 04 — BODY PROFILES & FIT INTELLIGENCE
+// -------------------------------------------------------------
+export const userBodyProfiles = mysqlTable("user_body_profiles", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  heightCm: decimal("heightCm", { precision: 5, scale: 1 }), // Stored in metric (cm)
+  weightKg: decimal("weightKg", { precision: 5, scale: 1 }), // Stored in metric (kg)
+  preferredUnit: varchar("preferredUnit", { length: 16 }).default("metric").notNull(), // 'metric' (cm/kg) or 'imperial' (in/lbs)
+  defaultFitPreference: varchar("defaultFitPreference", { length: 32 }).default("Regular"),
+  categoryFitPreferences: text("categoryFitPreferences"), // JSON: { "T-shirts": "Regular", "Shirts": "Slim", "Jeans": "Relaxed", "Jackets": "Oversized" }
+  measurements: text("measurements"), // JSON: { shoulderCm, chestCm, waistCm, hipCm, inseamCm, sleeveCm }
+  proportionNotes: text("proportionNotes"), // Voluntary non-judgmental silhouette reference notes
+  sizePreferences: text("sizePreferences"), // JSON: Brand specific or preferred sizes: { "topSize": "M", "bottomSize": "32", "shoeSize": "9" }
+  isEnabledForRecommendations: int("isEnabledForRecommendations").default(1).notNull(), // 1 = enabled, 0 = disabled
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserBodyProfile = typeof userBodyProfiles.$inferSelect;
+export type InsertUserBodyProfile = typeof userBodyProfiles.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 05 — OUTFIT RECOMMENDATIONS & FEEDBACK
+// -------------------------------------------------------------
+export const outfitRecommendations = mysqlTable("outfit_recommendations", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  occasion: varchar("occasion", { length: 64 }).notNull(),
+  weatherSummary: text("weatherSummary"),
+  topGarmentId: varchar("topGarmentId", { length: 64 }),
+  bottomGarmentId: varchar("bottomGarmentId", { length: 64 }),
+  shoesGarmentId: varchar("shoesGarmentId", { length: 64 }),
+  onePieceGarmentId: varchar("onePieceGarmentId", { length: 64 }),
+  accessoryGarmentIds: text("accessoryGarmentIds"), // JSON string array of IDs
+  score: int("score").default(85).notNull(),
+  reason: text("reason").notNull(),
+  colorHarmonyNote: text("colorHarmonyNote"),
+  fitGuidanceNote: text("fitGuidanceNote"),
+  stylingApproach: varchar("stylingApproach", { length: 64 }).default("Best Match"),
+  status: varchar("status", { length: 32 }).default("active"), // 'active', 'saved', 'archived'
+  feedback: varchar("feedback", { length: 32 }), // 'like', 'dislike', 'favourite', 'not_my_style', etc.
+  feedbackNote: text("feedbackNote"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type OutfitRecommendation = typeof outfitRecommendations.$inferSelect;
+export type InsertOutfitRecommendation = typeof outfitRecommendations.$inferInsert;

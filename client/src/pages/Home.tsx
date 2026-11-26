@@ -63,6 +63,7 @@ type View =
   | "home"
   | "wardrobe"
   | "colour"
+  | "body"
   | "stylelab"
   | "threadview"
   | "favorites"
@@ -403,6 +404,7 @@ const NAV_ITEMS: { id: View; label: string; icon: typeof HomeIcon }[] = [
   { id: "home", label: "Overview", icon: HomeIcon },
   { id: "wardrobe", label: "Wardrobe", icon: Layers3 },
   { id: "colour", label: "Colour Intelligence", icon: Palette },
+  { id: "body", label: "Body & Fit", icon: Ruler },
   { id: "stylelab", label: "Style Lab", icon: WandSparkles },
   { id: "threadview", label: "ThreadView", icon: Eye },
   { id: "favorites", label: "Favorites", icon: FolderHeart },
@@ -791,32 +793,88 @@ export default function Home({
     setView("threadview");
     toast.success(`${garment.name} selected for ThreadView`);
   }
-  function generateLooks() {
-    const inventoryLooks = buildInventoryLooks(
-      garments,
-      selectedOccasion,
-      selectedWeather,
-      temperature,
-      selectedFit,
+  const recommendationQuery = trpc.recommendation.generate.useQuery(
+    {
+      userId: name || "guest",
+      occasion: selectedOccasion,
+      weather: {
+        temperature,
+        condition: selectedWeather,
+        isAvailable: true,
+      },
       selectedStyles,
-      gender
-    );
-    if (inventoryLooks.length > 0) {
-      setRecommendationOutfits(inventoryLooks);
-    } else if (garments.length === 0) {
-      setRecommendationOutfits([]);
-      toast.info("Your wardrobe is empty. Upload clothes to build personalized looks.");
-    } else {
-      setRecommendationOutfits(inventoryLooks);
-    }
+      gender,
+      enableBodyProfileFit: true,
+    },
+    { enabled: false }
+  );
+
+  async function generateLooks() {
     setView("stylelab");
     setGenerated(false);
     setIsGenerating(true);
+
+    try {
+      const centralResult = await recommendationQuery.refetch();
+      const generatedRecs = centralResult.data?.recommendations;
+
+      if (generatedRecs && generatedRecs.length > 0) {
+        const mappedOutfits: Outfit[] = generatedRecs.map((rec, idx) => ({
+          id: rec.id || `outfit-rec-${idx + 1}`,
+          title: rec.title,
+          top: rec.topItem?.name || rec.onePieceItem?.name || "Garment",
+          bottom: rec.bottomItem?.name || (rec.onePieceItem ? "One-piece garment" : "Lower garment"),
+          shoes: rec.shoesItem?.name || "Coordinating Footwear",
+          topColor: rec.topItem?.tone || rec.onePieceItem?.tone || "navy",
+          bottomColor: rec.bottomItem?.tone || "charcoal",
+          accent: rec.shoesItem?.tone || "neutral",
+          occasion: selectedOccasion,
+          score: rec.score,
+          reason: `${rec.reason} ${rec.fitGuidanceNote ? "• " + rec.fitGuidanceNote : ""}`,
+          tags: rec.tags,
+          colorNote: rec.colorHarmonyNote,
+          gender,
+          topImageUrl: rec.topItem?.imageUrl || rec.onePieceItem?.imageUrl,
+          bottomImageUrl: rec.bottomItem?.imageUrl,
+          shoesImageUrl: rec.shoesItem?.imageUrl,
+        }));
+        setRecommendationOutfits(mappedOutfits);
+      } else {
+        // Fallback to local inventory refinement logic if query returned empty
+        const inventoryLooks = buildInventoryLooks(
+          garments,
+          selectedOccasion,
+          selectedWeather,
+          temperature,
+          selectedFit,
+          selectedStyles,
+          gender
+        );
+        setRecommendationOutfits(inventoryLooks);
+        if (garments.length === 0) {
+          toast.info("Your wardrobe is empty. Upload clothes to build personalized looks.");
+        }
+      }
+    } catch (err) {
+      const inventoryLooks = buildInventoryLooks(
+        garments,
+        selectedOccasion,
+        selectedWeather,
+        temperature,
+        selectedFit,
+        selectedStyles,
+        gender
+      );
+      setRecommendationOutfits(inventoryLooks);
+    }
   }
   function openOutfit(outfit: Outfit) {
     setSelectedOutfit(outfit);
     setView("threadview");
   }
+  const saveRecommendationMutation = trpc.recommendation.save.useMutation();
+  const submitFeedbackMutation = trpc.recommendation.submitFeedback.useMutation();
+
   function addFavorite(outfit: Outfit) {
     const stamp = Date.now();
     const randomHash = Math.random().toString(36).slice(2, 7);
@@ -841,6 +899,19 @@ export default function Home({
       shoesImageUrl: outfit.shoesImageUrl,
     };
     setFavorites(prev => [favoriteSnapshot, ...prev]);
+
+    // Persist to central recommendation backend
+    saveRecommendationMutation.mutate({
+      userId: name || "guest",
+      title: outfit.title,
+      occasion: outfit.occasion,
+      score: outfit.score,
+      reason: outfit.reason,
+      colorHarmonyNote: outfit.colorNote,
+      stylingApproach: outfit.tags[1] || "Best Match",
+      status: "saved",
+    });
+
     toast.success("Saved look to Favorites");
   }
   function confirmOutfit(outfit: Outfit) {
@@ -1244,6 +1315,11 @@ export default function Home({
             <PersonalColourView
               userName={name}
               garments={garments}
+            />
+          )}
+          {view === "body" && (
+            <BodyProfileView
+              userName={name}
             />
           )}
           {view === "stylelab" && (
@@ -3173,6 +3249,358 @@ function PersonalColourView({
           >
             Infer Palette From Closet
           </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BodyProfileView({ userName }: { userName: string }) {
+  const profileQuery = trpc.bodyProfile.getProfile.useQuery({ userId: userName || "guest" });
+  const saveMutation = trpc.bodyProfile.saveProfile.useMutation();
+  const toggleMutation = trpc.bodyProfile.toggleRecommendationEffect.useMutation();
+  const deleteMutation = trpc.bodyProfile.deleteProfile.useMutation();
+
+  const profile = profileQuery.data;
+
+  const [unit, setUnit] = useState<"metric" | "imperial">("metric");
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  const [weight, setWeight] = useState<number | undefined>(undefined);
+  const [defaultFit, setDefaultFit] = useState("Regular");
+  const [categoryFits, setCategoryFits] = useState<Record<string, string>>({
+    "T-shirts": "Regular",
+    "Shirts": "Slim",
+    "Jeans": "Relaxed",
+    "Trousers": "Tailored",
+    "Jackets": "Regular",
+  });
+  const [measurements, setMeasurements] = useState<{
+    shoulder?: number;
+    chest?: number;
+    waist?: number;
+    hip?: number;
+    inseam?: number;
+    sleeve?: number;
+  }>({});
+  const [isEditing, setIsEditing] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setUnit((profile.preferredUnit as any) || "metric");
+      setHeight(profile.heightCm ? Number(profile.heightCm) : undefined);
+      setWeight(profile.weightKg ? Number(profile.weightKg) : undefined);
+      setDefaultFit(profile.defaultFitPreference || "Regular");
+      if (profile.categoryFitPreferences) {
+        setCategoryFits(profile.categoryFitPreferences);
+      }
+      if (profile.displayMeasurements) {
+        setMeasurements({
+          shoulder: profile.displayMeasurements.shoulder,
+          chest: profile.displayMeasurements.chest,
+          waist: profile.displayMeasurements.waist,
+          hip: profile.displayMeasurements.hip,
+          inseam: profile.displayMeasurements.inseam,
+          sleeve: profile.displayMeasurements.sleeve,
+        });
+      }
+    }
+  }, [profile]);
+
+  async function handleSave() {
+    try {
+      await saveMutation.mutateAsync({
+        userId: userName || "guest",
+        height,
+        weight,
+        preferredUnit: unit,
+        defaultFitPreference: defaultFit,
+        categoryFitPreferences: categoryFits,
+        measurements,
+        isEnabledForRecommendations: profile ? profile.isEnabledForRecommendations : 1,
+      });
+      profileQuery.refetch();
+      setIsEditing(false);
+      toast.success("Body profile & fit preferences saved successfully");
+    } catch (err) {
+      toast.error("Failed to save body profile");
+    }
+  }
+
+  async function handleToggle(enabled: boolean) {
+    try {
+      await toggleMutation.mutateAsync({
+        userId: userName || "guest",
+        isEnabled: enabled,
+      });
+      profileQuery.refetch();
+      toast.success(enabled ? "Fit personalization enabled" : "Fit personalization disabled");
+    } catch (err) {
+      toast.error("Failed to toggle fit personalization");
+    }
+  }
+
+  async function handleDelete() {
+    try {
+      await deleteMutation.mutateAsync({ userId: userName || "guest" });
+      profileQuery.refetch();
+      setIsEditing(false);
+      toast.success("Body profile permanently removed");
+    } catch (err) {
+      toast.error("Failed to delete profile");
+    }
+  }
+
+  return (
+    <div className="page">
+      <SectionHeading
+        eyebrow="BODY PROFILE & FIT INTELLIGENCE • STAGE 04"
+        title="Personalized Fit Without Judgment."
+        body="Voluntarily configure your dimensions and category-specific fit preferences to receive tailored styling proportions. This feature is 100% optional."
+      />
+
+      {profile && !isEditing ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          {/* PROFILE SUMMARY BAR */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
+            <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+              <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Default Fit Preference</div>
+              <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "#60a5fa", marginTop: "4px" }}>{profile.defaultFitPreference || "Regular"}</div>
+              <div style={{ fontSize: "0.8rem", color: "#94a3b8" }}>Unit: {profile.preferredUnit === "imperial" ? "Inches / lbs" : "Centimeters / kg"}</div>
+            </div>
+            <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+              <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Estimated Sizes (Guideline)</div>
+              <div style={{ fontSize: "1.1rem", fontWeight: 600, color: "#f8fafc", marginTop: "4px" }}>
+                Top: {profile.sizeAssistance?.estimatedTopSize || "M"}
+              </div>
+              <div style={{ fontSize: "0.85rem", color: "#94a3b8" }}>Bottom: {profile.sizeAssistance?.estimatedBottomSize || "32"}</div>
+            </div>
+            <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+              <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Recommendation Influence</div>
+              <div style={{ fontSize: "1.2rem", fontWeight: 700, color: profile.isEnabledForRecommendations ? "#34d399" : "#94a3b8", marginTop: "4px" }}>
+                {profile.isEnabledForRecommendations ? "Active in Stylist" : "Disabled"}
+              </div>
+              <button
+                type="button"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#60a5fa",
+                  cursor: "pointer",
+                  fontSize: "0.75rem",
+                  padding: 0,
+                  marginTop: "4px",
+                }}
+                onClick={() => handleToggle(!profile.isEnabledForRecommendations)}
+              >
+                {profile.isEnabledForRecommendations ? "Turn off fit influence" : "Turn on fit influence"}
+              </button>
+            </div>
+          </div>
+
+          {/* CATEGORY SPECIFIC FITS */}
+          <div style={{ background: "#14141e", padding: "20px", borderRadius: "10px", border: "1px solid #262636" }}>
+            <h3 style={{ margin: "0 0 14px 0", color: "#f8fafc" }}>Category-Specific Fit Preferences</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "10px" }}>
+              {Object.entries(profile.categoryFitPreferences || {}).map(([cat, fit]) => (
+                <div key={cat} style={{ background: "#1b1b26", padding: "12px", borderRadius: "8px", border: "1px solid #2b2b3b" }}>
+                  <div style={{ fontSize: "0.8rem", color: "#94a3b8" }}>{cat}</div>
+                  <div style={{ fontSize: "1rem", fontWeight: 600, color: "#f8fafc", marginTop: "2px" }}>{fit}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* PROPORTION & SILHOUETTE GUIDANCE */}
+          {profile.proportionGuidance && (
+            <div style={{ background: "#161622", padding: "20px", borderRadius: "10px", border: "1px solid #2c2c3c" }}>
+              <h3 style={{ margin: "0 0 10px 0", color: "#f8fafc" }}>Styling Silhouette Guidance</h3>
+              <ul style={{ margin: 0, paddingLeft: "20px", color: "#cbd5e1", lineHeight: 1.6 }}>
+                {profile.proportionGuidance.shoulderToWaistNote && <li>{profile.proportionGuidance.shoulderToWaistNote}</li>}
+                {profile.proportionGuidance.waistToHipNote && <li>{profile.proportionGuidance.waistToHipNote}</li>}
+                {profile.proportionGuidance.trouserRiseSuggestion && <li>{profile.proportionGuidance.trouserRiseSuggestion}</li>}
+                {profile.proportionGuidance.jacketLengthSuggestion && <li>{profile.proportionGuidance.jacketLengthSuggestion}</li>}
+              </ul>
+              <p style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "12px", fontStyle: "italic" }}>
+                {profile.proportionGuidance.disclaimer}
+              </p>
+            </div>
+          )}
+
+          {/* ACTIONS */}
+          <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => setIsEditing(true)}
+            >
+              Edit Measurements & Fits
+            </button>
+            <button
+              type="button"
+              style={{
+                background: "rgba(239, 68, 68, 0.15)",
+                color: "#f87171",
+                border: "1px solid rgba(239, 68, 68, 0.3)",
+                borderRadius: "6px",
+                padding: "8px 16px",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+              }}
+              onClick={handleDelete}
+            >
+              Delete Body Profile
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ background: "#161622", padding: "26px", borderRadius: "10px", border: "1px solid #2c2c3c", maxWidth: "680px" }}>
+          <h3>{profile ? "Edit Body Profile" : "Create Optional Body Profile"}</h3>
+          <p style={{ color: "#94a3b8", fontSize: "0.88rem", marginBottom: "16px" }}>
+            All fields are voluntary. This data is kept strictly private and used exclusively for your clothing drape guidance.
+          </p>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            {/* UNIT SELECTION */}
+            <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+              <span style={{ fontSize: "0.85rem", color: "#cbd5e1" }}>Measurement Unit:</span>
+              <button
+                type="button"
+                style={{
+                  background: unit === "metric" ? "#3b82f6" : "#1a1a24",
+                  color: "#fff",
+                  border: "1px solid #333346",
+                  borderRadius: "4px",
+                  padding: "4px 12px",
+                  cursor: "pointer",
+                  fontSize: "0.82rem",
+                }}
+                onClick={() => setUnit("metric")}
+              >
+                Metric (cm / kg)
+              </button>
+              <button
+                type="button"
+                style={{
+                  background: unit === "imperial" ? "#3b82f6" : "#1a1a24",
+                  color: "#fff",
+                  border: "1px solid #333346",
+                  borderRadius: "4px",
+                  padding: "4px 12px",
+                  cursor: "pointer",
+                  fontSize: "0.82rem",
+                }}
+                onClick={() => setUnit("imperial")}
+              >
+                Imperial (in / lbs)
+              </button>
+            </div>
+
+            {/* BASIC METRICS */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: "6px", color: "#cbd5e1", fontSize: "0.85rem" }}>
+                Height ({unit === "metric" ? "cm" : "inches"})
+                <input
+                  type="number"
+                  value={height ?? ""}
+                  placeholder={unit === "metric" ? "e.g. 178" : "e.g. 70"}
+                  onChange={e => setHeight(e.target.value ? Number(e.target.value) : undefined)}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "6px", color: "#cbd5e1", fontSize: "0.85rem" }}>
+                Weight ({unit === "metric" ? "kg" : "lbs"}) - Optional
+                <input
+                  type="number"
+                  value={weight ?? ""}
+                  placeholder={unit === "metric" ? "e.g. 72" : "e.g. 158"}
+                  onChange={e => setWeight(e.target.value ? Number(e.target.value) : undefined)}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+            </div>
+
+            {/* VOLUNTARY MEASUREMENTS */}
+            <h4 style={{ margin: "10px 0 0 0", color: "#f8fafc", fontSize: "0.95rem" }}>Voluntary Circumference & Length ({unit === "metric" ? "cm" : "in"})</h4>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "12px" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#cbd5e1", fontSize: "0.8rem" }}>
+                Chest
+                <input
+                  type="number"
+                  value={measurements.chest ?? ""}
+                  placeholder={unit === "metric" ? "100" : "40"}
+                  onChange={e => setMeasurements({ ...measurements, chest: e.target.value ? Number(e.target.value) : undefined })}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#cbd5e1", fontSize: "0.8rem" }}>
+                Waist
+                <input
+                  type="number"
+                  value={measurements.waist ?? ""}
+                  placeholder={unit === "metric" ? "82" : "32"}
+                  onChange={e => setMeasurements({ ...measurements, waist: e.target.value ? Number(e.target.value) : undefined })}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#cbd5e1", fontSize: "0.8rem" }}>
+                Shoulder
+                <input
+                  type="number"
+                  value={measurements.shoulder ?? ""}
+                  placeholder={unit === "metric" ? "46" : "18"}
+                  onChange={e => setMeasurements({ ...measurements, shoulder: e.target.value ? Number(e.target.value) : undefined })}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#cbd5e1", fontSize: "0.8rem" }}>
+                Inseam
+                <input
+                  type="number"
+                  value={measurements.inseam ?? ""}
+                  placeholder={unit === "metric" ? "80" : "31"}
+                  onChange={e => setMeasurements({ ...measurements, inseam: e.target.value ? Number(e.target.value) : undefined })}
+                  style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                />
+              </label>
+            </div>
+
+            {/* CATEGORY SPECIFIC FIT PREFERENCES */}
+            <h4 style={{ margin: "10px 0 0 0", color: "#f8fafc", fontSize: "0.95rem" }}>Category-Specific Fit Choices</h4>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              {["T-shirts", "Shirts", "Jeans", "Trousers", "Jackets"].map(cat => (
+                <label key={cat} style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#cbd5e1", fontSize: "0.8rem" }}>
+                  {cat} Fit
+                  <select
+                    value={categoryFits[cat] || "Regular"}
+                    onChange={e => setCategoryFits({ ...categoryFits, [cat]: e.target.value })}
+                    style={{ background: "#111116", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px" }}
+                  >
+                    <option value="Slim">Slim</option>
+                    <option value="Regular">Regular</option>
+                    <option value="Relaxed">Relaxed</option>
+                    <option value="Oversized">Oversized</option>
+                    <option value="Loose">Loose</option>
+                    <option value="Tailored">Tailored</option>
+                  </select>
+                </label>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: "12px", marginTop: "14px" }}>
+              <button type="button" className="primary-button" onClick={handleSave}>
+                Save Body & Fit Profile
+              </button>
+              {profile && (
+                <button
+                  type="button"
+                  style={{ background: "#222230", color: "#fff", border: "1px solid #333344", borderRadius: "6px", padding: "8px 16px", cursor: "pointer" }}
+                  onClick={() => setIsEditing(false)}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
