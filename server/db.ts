@@ -108,6 +108,18 @@ import {
   outfitRecommendations,
   OutfitRecommendation,
   InsertOutfitRecommendation,
+  stylistConversations,
+  StylistConversation,
+  InsertStylistConversation,
+  outfitPlans,
+  OutfitPlan,
+  InsertOutfitPlan,
+  userAvatarProfiles,
+  UserAvatarProfile,
+  InsertUserAvatarProfile,
+  virtualTryOnSessions,
+  VirtualTryOnSession,
+  InsertVirtualTryOnSession,
 } from "../drizzle/schema";
 
 const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -863,6 +875,288 @@ export async function deleteSavedRecommendation(id: string, userId: string): Pro
   const filtered = all.filter(r => !(r.id === id && r.userId === userId));
   if (filtered.length !== all.length) {
     writeLocalRecommendations(filtered);
+    return true;
+  }
+  return false;
+}
+
+// -------------------------------------------------------------
+// STAGE 06: STYLIST CONVERSATIONS & OUTFIT PLANS
+// -------------------------------------------------------------
+const STYLIST_CONVERSATIONS_FILE = path.join(LOCAL_DATA_DIR, "stylist_conversations.json");
+const OUTFIT_PLANS_FILE = path.join(LOCAL_DATA_DIR, "outfit_plans.json");
+
+function readLocalStylistConversations(): StylistConversation[] {
+  ensureDataDir();
+  if (!fs.existsSync(STYLIST_CONVERSATIONS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(STYLIST_CONVERSATIONS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalStylistConversations(items: StylistConversation[]): void {
+  ensureDataDir();
+  fs.writeFileSync(STYLIST_CONVERSATIONS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export async function saveStylistConversation(conv: InsertStylistConversation): Promise<StylistConversation> {
+  const db = await getDb();
+  const full: StylistConversation = {
+    id: conv.id,
+    userId: conv.userId,
+    prompt: conv.prompt,
+    response: conv.response,
+    interpretedIntent: conv.interpretedIntent ?? null,
+    recommendedOutfitIds: conv.recommendedOutfitIds ?? null,
+    createdAt: new Date(),
+  };
+
+  if (db) {
+    try {
+      await db.insert(stylistConversations).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL stylist conversation save failed:", err);
+    }
+  }
+
+  const all = readLocalStylistConversations();
+  all.unshift(full);
+  writeLocalStylistConversations(all);
+  return full;
+}
+
+export async function getUserStylistConversations(userId: string): Promise<StylistConversation[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db.select().from(stylistConversations).where(eq(stylistConversations.userId, userId)).orderBy(desc(stylistConversations.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL stylist conversation query failed:", err);
+    }
+  }
+  return readLocalStylistConversations().filter(c => c.userId === userId);
+}
+
+function readLocalOutfitPlans(): OutfitPlan[] {
+  ensureDataDir();
+  if (!fs.existsSync(OUTFIT_PLANS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(OUTFIT_PLANS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalOutfitPlans(items: OutfitPlan[]): void {
+  ensureDataDir();
+  fs.writeFileSync(OUTFIT_PLANS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export async function saveOutfitPlan(plan: InsertOutfitPlan): Promise<OutfitPlan> {
+  const db = await getDb();
+  const now = new Date();
+  const full: OutfitPlan = {
+    id: plan.id || `plan-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    userId: plan.userId,
+    plannedDate: plan.plannedDate,
+    occasion: plan.occasion,
+    title: plan.title,
+    outfitId: plan.outfitId ?? null,
+    topGarmentId: plan.topGarmentId ?? null,
+    bottomGarmentId: plan.bottomGarmentId ?? null,
+    shoesGarmentId: plan.shoesGarmentId ?? null,
+    notes: plan.notes ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(outfitPlans).values(full).onDuplicateKeyUpdate({ set: { ...full, updatedAt: now } });
+    } catch (err) {
+      console.warn("[Database] MySQL plan save failed:", err);
+    }
+  }
+
+  const all = readLocalOutfitPlans();
+  const idx = all.findIndex(p => p.id === full.id || (p.userId === full.userId && p.plannedDate === full.plannedDate));
+  if (idx >= 0) all[idx] = full;
+  else all.unshift(full);
+  writeLocalOutfitPlans(all);
+  return full;
+}
+
+export async function getUserOutfitPlans(userId: string): Promise<OutfitPlan[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db.select().from(outfitPlans).where(eq(outfitPlans.userId, userId)).orderBy(desc(outfitPlans.plannedDate));
+    } catch (err) {
+      console.warn("[Database] MySQL plans query failed:", err);
+    }
+  }
+  return readLocalOutfitPlans().filter(p => p.userId === userId);
+}
+
+export async function deleteOutfitPlan(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db.delete(outfitPlans).where(and(eq(outfitPlans.id, id), eq(outfitPlans.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL plan delete failed:", err);
+    }
+  }
+
+  const all = readLocalOutfitPlans();
+  const filtered = all.filter(p => !(p.id === id && p.userId === userId));
+  if (filtered.length !== all.length) {
+    writeLocalOutfitPlans(filtered);
+    return true;
+  }
+  return false;
+}
+
+// -------------------------------------------------------------
+// STAGE 07: USER AVATAR PROFILES & VIRTUAL TRY-ON SESSIONS
+// -------------------------------------------------------------
+const AVATAR_PROFILES_FILE = path.join(LOCAL_DATA_DIR, "avatar_profiles.json");
+const TRY_ON_SESSIONS_FILE = path.join(LOCAL_DATA_DIR, "try_on_sessions.json");
+
+function readLocalAvatarProfiles(): UserAvatarProfile[] {
+  ensureDataDir();
+  if (!fs.existsSync(AVATAR_PROFILES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(AVATAR_PROFILES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalAvatarProfiles(items: UserAvatarProfile[]): void {
+  ensureDataDir();
+  fs.writeFileSync(AVATAR_PROFILES_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export async function getUserAvatarProfile(userId: string): Promise<UserAvatarProfile | undefined> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const results = await db.select().from(userAvatarProfiles).where(eq(userAvatarProfiles.userId, userId)).limit(1);
+      return results[0];
+    } catch (err) {
+      console.warn("[Database] MySQL avatar query failed:", err);
+    }
+  }
+  return readLocalAvatarProfiles().find(a => a.userId === userId);
+}
+
+export async function upsertUserAvatarProfile(profile: InsertUserAvatarProfile): Promise<UserAvatarProfile> {
+  const db = await getDb();
+  const now = new Date();
+  const full: UserAvatarProfile = {
+    id: profile.id || `avatar-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    userId: profile.userId,
+    avatarGender: profile.avatarGender ?? "Female",
+    skinToneIndex: profile.skinToneIndex ?? 1,
+    hairStyle: profile.hairStyle ?? "Classic",
+    hairColorHex: profile.hairColorHex ?? "#2e1810",
+    bodyScale: profile.bodyScale ?? "1.00",
+    selectedTopId: profile.selectedTopId ?? null,
+    selectedBottomId: profile.selectedBottomId ?? null,
+    selectedShoesId: profile.selectedShoesId ?? null,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(userAvatarProfiles).values(full).onDuplicateKeyUpdate({ set: { ...full, updatedAt: now } });
+    } catch (err) {
+      console.warn("[Database] MySQL avatar upsert failed:", err);
+    }
+  }
+
+  const all = readLocalAvatarProfiles();
+  const idx = all.findIndex(a => a.userId === full.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.unshift(full);
+  writeLocalAvatarProfiles(all);
+  return full;
+}
+
+function readLocalTryOnSessions(): VirtualTryOnSession[] {
+  ensureDataDir();
+  if (!fs.existsSync(TRY_ON_SESSIONS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(TRY_ON_SESSIONS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalTryOnSessions(items: VirtualTryOnSession[]): void {
+  ensureDataDir();
+  fs.writeFileSync(TRY_ON_SESSIONS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export async function saveVirtualTryOnSession(session: InsertVirtualTryOnSession): Promise<VirtualTryOnSession> {
+  const db = await getDb();
+  const full: VirtualTryOnSession = {
+    id: session.id || `tryon-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    userId: session.userId,
+    personImageUrl: session.personImageUrl,
+    garmentId: session.garmentId,
+    garmentImageUrl: session.garmentImageUrl,
+    garmentCategory: session.garmentCategory,
+    resultImageUrl: session.resultImageUrl ?? null,
+    status: session.status ?? "pending",
+    providerUsed: session.providerUsed ?? "internal-vision",
+    statusMessage: session.statusMessage ?? null,
+    createdAt: new Date(),
+  };
+
+  if (db) {
+    try {
+      await db.insert(virtualTryOnSessions).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL try-on save failed:", err);
+    }
+  }
+
+  const all = readLocalTryOnSessions();
+  all.unshift(full);
+  writeLocalTryOnSessions(all);
+  return full;
+}
+
+export async function getUserTryOnSessions(userId: string): Promise<VirtualTryOnSession[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db.select().from(virtualTryOnSessions).where(eq(virtualTryOnSessions.userId, userId)).orderBy(desc(virtualTryOnSessions.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL try-on query failed:", err);
+    }
+  }
+  return readLocalTryOnSessions().filter(s => s.userId === userId);
+}
+
+export async function deleteVirtualTryOnSession(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db.delete(virtualTryOnSessions).where(and(eq(virtualTryOnSessions.id, id), eq(virtualTryOnSessions.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL try-on delete failed:", err);
+    }
+  }
+
+  const all = readLocalTryOnSessions();
+  const filtered = all.filter(s => !(s.id === id && s.userId === userId));
+  if (filtered.length !== all.length) {
+    writeLocalTryOnSessions(filtered);
     return true;
   }
   return false;

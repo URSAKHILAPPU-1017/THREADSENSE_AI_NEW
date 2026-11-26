@@ -56,6 +56,8 @@ import {
 } from "@shared/threadsense-refinement";
 import ThreadView3D from "@/components/ThreadView3D";
 import BrandLogo from "@/components/BrandLogo";
+import AiFashionStylistSection from "@/components/AiFashionStylistSection";
+import VirtualStylingDashboard from "@/components/VirtualStylingDashboard";
 import { trpc } from "@/lib/trpc";
 
 type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
@@ -3687,6 +3689,12 @@ function StyleLabView({
           </div>
         }
       />
+      {/* STAGE 06: CENTRAL AI FASHION STYLIST */}
+      <AiFashionStylistSection
+        onSelectOutfit={(outfit) => {
+          onOpen(outfit);
+        }}
+      />
       <div className="stylelab-layout">
         <aside className="style-request-panel">
           <div className="request-block">
@@ -4028,6 +4036,7 @@ function ThreadView({
 }) {
   const dragX = useRef<number | null>(null);
   const pinchDistance = useRef<number | null>(null);
+  const [studioMode, setStudioMode] = useState<"standard" | "virtual_studio">("virtual_studio");
   function onDragStart(event: ReactPointerEvent<HTMLElement>) {
     dragX.current = event.clientX;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -4081,6 +4090,25 @@ function ThreadView({
         <div className="threadview-head-actions">
           <button
             type="button"
+            style={{
+              background: studioMode === "virtual_studio" ? "linear-gradient(135deg, #3b82f6, #6366f1)" : "rgba(255,255,255,0.08)",
+              color: "#fff",
+              border: "1px solid rgba(255,255,255,0.2)",
+              borderRadius: "8px",
+              padding: "8px 16px",
+              fontSize: "0.85rem",
+              fontWeight: 500,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+            onClick={() => setStudioMode(studioMode === "virtual_studio" ? "standard" : "virtual_studio")}
+          >
+            <Sparkles size={16} /> {studioMode === "virtual_studio" ? "Switch to Classic 3D" : "Stage 07: Virtual Studio & AI Try-On"}
+          </button>
+          <button
+            type="button"
             className="secondary-button"
             onClick={onFavorite}
           >
@@ -4091,6 +4119,19 @@ function ThreadView({
           </button>
         </div>
       </div>
+      {studioMode === "virtual_studio" ? (
+        <VirtualStylingDashboard
+          outfit={outfit}
+          gender={gender}
+          setGender={setGender}
+          rotate={rotate}
+          setRotate={setRotate}
+          zoom={zoom}
+          setZoom={setZoom}
+          skin={skin}
+          setSkin={setSkin}
+        />
+      ) : (
       <div className="threadview-layout">
         <section
           className="threadview-stage"
@@ -4304,6 +4345,7 @@ function ThreadView({
           </button>
         </aside>
       </div>
+      )}
     </div>
   );
 }

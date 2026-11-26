@@ -140,3 +140,74 @@ export const outfitRecommendations = mysqlTable("outfit_recommendations", {
 
 export type OutfitRecommendation = typeof outfitRecommendations.$inferSelect;
 export type InsertOutfitRecommendation = typeof outfitRecommendations.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 06 — ADVANCED AI FASHION STYLIST & OUTFIT PLANNING
+// -------------------------------------------------------------
+export const stylistConversations = mysqlTable("stylist_conversations", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  prompt: text("prompt").notNull(),
+  response: text("response").notNull(),
+  interpretedIntent: text("interpretedIntent"), // JSON: { occasion, style, requiredColors, requiredCategories }
+  recommendedOutfitIds: text("recommendedOutfitIds"), // JSON array of outfit IDs
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type StylistConversation = typeof stylistConversations.$inferSelect;
+export type InsertStylistConversation = typeof stylistConversations.$inferInsert;
+
+export const outfitPlans = mysqlTable("outfit_plans", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  plannedDate: varchar("plannedDate", { length: 32 }).notNull(), // ISO YYYY-MM-DD or Day code (Mon, Tue...)
+  occasion: varchar("occasion", { length: 64 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  outfitId: varchar("outfitId", { length: 64 }),
+  topGarmentId: varchar("topGarmentId", { length: 64 }),
+  bottomGarmentId: varchar("bottomGarmentId", { length: 64 }),
+  shoesGarmentId: varchar("shoesGarmentId", { length: 64 }),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type OutfitPlan = typeof outfitPlans.$inferSelect;
+export type InsertOutfitPlan = typeof outfitPlans.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 07 — 3D AVATAR CUSTOMIZATION & VIRTUAL TRY-ON
+// -------------------------------------------------------------
+export const userAvatarProfiles = mysqlTable("user_avatar_profiles", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  avatarGender: varchar("avatarGender", { length: 32 }).default("Female").notNull(),
+  skinToneIndex: int("skinToneIndex").default(1).notNull(),
+  hairStyle: varchar("hairStyle", { length: 32 }).default("Classic"),
+  hairColorHex: varchar("hairColorHex", { length: 16 }).default("#2e1810"),
+  bodyScale: decimal("bodyScale", { precision: 4, scale: 2 }).default("1.00"),
+  selectedTopId: varchar("selectedTopId", { length: 64 }),
+  selectedBottomId: varchar("selectedBottomId", { length: 64 }),
+  selectedShoesId: varchar("selectedShoesId", { length: 64 }),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserAvatarProfile = typeof userAvatarProfiles.$inferSelect;
+export type InsertUserAvatarProfile = typeof userAvatarProfiles.$inferInsert;
+
+export const virtualTryOnSessions = mysqlTable("virtual_try_on_sessions", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  personImageUrl: text("personImageUrl").notNull(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  garmentImageUrl: text("garmentImageUrl").notNull(),
+  garmentCategory: varchar("garmentCategory", { length: 64 }).notNull(),
+  resultImageUrl: text("resultImageUrl"),
+  status: varchar("status", { length: 32 }).default("pending").notNull(), // 'pending', 'completed', 'blocked', 'failed'
+  providerUsed: varchar("providerUsed", { length: 64 }).default("internal-vision"),
+  statusMessage: text("statusMessage"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type VirtualTryOnSession = typeof virtualTryOnSessions.$inferSelect;
+export type InsertVirtualTryOnSession = typeof virtualTryOnSessions.$inferInsert;

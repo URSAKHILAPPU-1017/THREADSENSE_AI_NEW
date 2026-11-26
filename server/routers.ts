@@ -804,6 +804,244 @@ export const recommendationRouter = router({
     }),
 });
 
+import {
+  saveStylistConversation,
+  getUserStylistConversations,
+  saveOutfitPlan,
+  getUserOutfitPlans,
+  deleteOutfitPlan,
+  getUserAvatarProfile,
+  upsertUserAvatarProfile,
+  saveVirtualTryOnSession,
+  getUserTryOnSessions,
+  deleteVirtualTryOnSession,
+} from "./db";
+import {
+  consultAiStylist,
+  analyzeWardrobeGaps,
+  interpretFashionPrompt,
+} from "./advancedStylist";
+import {
+  executeVirtualTryOn,
+  DEFAULT_AVATAR_CUSTOMIZATION,
+} from "./virtualTryOn";
+
+export const stylistRouter = router({
+  consult: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        prompt: z.string(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const colourProfile = await getUserColourProfile(uid);
+      const bodyProfile = await getUserBodyProfile(uid);
+      const history = await getUserRecommendations(uid);
+
+      const result = await consultAiStylist(
+        input.prompt,
+        wardrobe,
+        colourProfile,
+        bodyProfile,
+        history
+      );
+
+      // Persist conversation
+      const stamp = Date.now();
+      await saveStylistConversation({
+        id: `conv-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        prompt: input.prompt,
+        response: result.replyMessage,
+        interpretedIntent: JSON.stringify(result.interpretedIntent),
+        recommendedOutfitIds: JSON.stringify(result.recommendations.map(r => r.id)),
+      });
+
+      return result;
+    }),
+
+  getConversationHistory: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserStylistConversations(uid);
+    }),
+
+  getWardrobeGaps: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      return analyzeWardrobeGaps(wardrobe);
+    }),
+
+  savePlan: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        plannedDate: z.string(),
+        occasion: z.string(),
+        title: z.string(),
+        outfitId: z.string().optional(),
+        topGarmentId: z.string().optional(),
+        bottomGarmentId: z.string().optional(),
+        shoesGarmentId: z.string().optional(),
+        notes: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const stamp = Date.now();
+      return await saveOutfitPlan({
+        id: `plan-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        plannedDate: input.plannedDate,
+        occasion: input.occasion,
+        title: input.title,
+        outfitId: input.outfitId ?? null,
+        topGarmentId: input.topGarmentId ?? null,
+        bottomGarmentId: input.bottomGarmentId ?? null,
+        shoesGarmentId: input.shoesGarmentId ?? null,
+        notes: input.notes ?? null,
+      });
+    }),
+
+  getPlans: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserOutfitPlans(uid);
+    }),
+
+  deletePlan: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await deleteOutfitPlan(input.id, uid);
+      return { success };
+    }),
+});
+
+export const virtualStylingRouter = router({
+  getAvatarProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const profile = await getUserAvatarProfile(uid);
+      return profile || {
+        ...DEFAULT_AVATAR_CUSTOMIZATION,
+        userId: uid,
+        id: "default",
+      };
+    }),
+
+  saveAvatarProfile: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        avatarGender: z.enum(["Male", "Female", "Other / Prefer not to say"]).default("Female"),
+        skinToneIndex: z.number().default(1),
+        hairStyle: z.string().default("Classic"),
+        hairColorHex: z.string().default("#2e1810"),
+        bodyScale: z.number().default(1.0),
+        selectedTopId: z.string().optional(),
+        selectedBottomId: z.string().optional(),
+        selectedShoesId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const stamp = Date.now();
+      return await upsertUserAvatarProfile({
+        id: `avatar-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        avatarGender: input.avatarGender,
+        skinToneIndex: input.skinToneIndex,
+        hairStyle: input.hairStyle,
+        hairColorHex: input.hairColorHex,
+        bodyScale: String(input.bodyScale),
+        selectedTopId: input.selectedTopId ?? null,
+        selectedBottomId: input.selectedBottomId ?? null,
+        selectedShoesId: input.selectedShoesId ?? null,
+      });
+    }),
+
+  requestVirtualTryOn: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        garmentId: z.string(),
+        personBase64: z.string(),
+        personFilename: z.string().default("portrait.jpg"),
+        consentGiven: z.boolean(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const garment = wardrobe.find(w => w.id === input.garmentId);
+      if (!garment) throw new Error("Garment not found in your wardrobe");
+
+      let cleanBase64 = input.personBase64;
+      if (cleanBase64.includes(";base64,")) {
+        cleanBase64 = cleanBase64.split(";base64,")[1];
+      }
+      const buffer = Buffer.from(cleanBase64, "base64");
+
+      // Upload person portrait securely
+      const { url: personUrl } = await storagePut(
+        `tryon/${input.personFilename}`,
+        buffer,
+        "image/jpeg"
+      );
+
+      const execution = await executeVirtualTryOn(
+        input.personBase64,
+        buffer,
+        garment,
+        input.consentGiven
+      );
+
+      // Save try-on session
+      const stamp = Date.now();
+      const session = await saveVirtualTryOnSession({
+        id: `tryon-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        personImageUrl: personUrl,
+        garmentId: garment.id,
+        garmentImageUrl: garment.imageUrl || garment.referenceImage || "",
+        garmentCategory: garment.category,
+        resultImageUrl: execution.resultImageUrl ?? null,
+        status: execution.status,
+        providerUsed: execution.providerUsed,
+        statusMessage: execution.statusMessage,
+      });
+
+      return {
+        ...session,
+        execution,
+      };
+    }),
+
+  getTryOnSessions: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserTryOnSessions(uid);
+    }),
+
+  deleteTryOnSession: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await deleteVirtualTryOnSession(input.id, uid);
+      return { success };
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -820,6 +1058,8 @@ export const appRouter = router({
   colourProfile: colourProfileRouter,
   bodyProfile: bodyProfileRouter,
   recommendation: recommendationRouter,
+  stylist: stylistRouter,
+  virtualStyling: virtualStylingRouter,
 });
 
 export type AppRouter = typeof appRouter;
