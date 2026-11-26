@@ -27,10 +27,12 @@ import {
   Menu,
   Moon,
   MoreHorizontal,
+  Palette,
   Plus,
   RotateCcw,
   Ruler,
   Search,
+  ShieldAlert,
   Shirt,
   Sparkles,
   Sun,
@@ -60,6 +62,7 @@ type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
 type View =
   | "home"
   | "wardrobe"
+  | "colour"
   | "stylelab"
   | "threadview"
   | "favorites"
@@ -399,6 +402,7 @@ const OUTFITS: Outfit[] = [
 const NAV_ITEMS: { id: View; label: string; icon: typeof HomeIcon }[] = [
   { id: "home", label: "Overview", icon: HomeIcon },
   { id: "wardrobe", label: "Wardrobe", icon: Layers3 },
+  { id: "colour", label: "Colour Intelligence", icon: Palette },
   { id: "stylelab", label: "Style Lab", icon: WandSparkles },
   { id: "threadview", label: "ThreadView", icon: Eye },
   { id: "favorites", label: "Favorites", icon: FolderHeart },
@@ -1234,6 +1238,12 @@ export default function Home({
               onLogWear={handleLogWear}
               onArchiveToggle={handleArchiveToggle}
               statsData={wardrobeStatsQuery.data}
+            />
+          )}
+          {view === "colour" && (
+            <PersonalColourView
+              userName={name}
+              garments={garments}
             />
           )}
           {view === "stylelab" && (
@@ -2714,6 +2724,457 @@ function WardrobeView({
         </div>
         <span className="status-chip">STAGE 02 VERIFIED</span>
       </div>
+    </div>
+  );
+}
+
+function PersonalColourView({
+  userName,
+  garments,
+}: {
+  userName: string;
+  garments: Garment[];
+}) {
+  const profileQuery = trpc.colourProfile.getProfile.useQuery({ userId: userName || "guest" });
+  const compatibilityQuery = trpc.colourProfile.getCompatibility.useQuery({ userId: userName || "guest" });
+  const setManualMutation = trpc.colourProfile.setManualProfile.useMutation();
+  const setWardrobeOnlyMutation = trpc.colourProfile.setWardrobeOnlyProfile.useMutation();
+  const analyzePhotoMutation = trpc.colourProfile.analyzeFacePhoto.useMutation();
+  const deletePhotoMutation = trpc.colourProfile.deleteFacePhoto.useMutation();
+  const deleteProfileMutation = trpc.colourProfile.deleteProfile.useMutation();
+
+  const [activeTab, setActiveTab] = useState<"overview" | "photo" | "manual" | "wardrobe-only">("overview");
+  const [consentGiven, setConsentGiven] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [manualUndertone, setManualUndertone] = useState<"warm" | "cool" | "neutral" | "uncertain">("warm");
+  const [manualContrast, setManualContrast] = useState<"low" | "medium" | "high">("medium");
+  const [manualSkinTone, setManualSkinTone] = useState("Medium Warm Olive");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const profile = profileQuery.data;
+  const compatibility = compatibilityQuery.data;
+
+  async function handlePhotoUpload(files: FileList | null) {
+    if (!files || !files[0]) return;
+    if (!consentGiven) {
+      toast.error("Please review and check the privacy consent box before uploading a facial photo.");
+      return;
+    }
+    const file = files[0];
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = reader.result as string;
+      setPhotoPreview(dataUrl);
+      try {
+        await analyzePhotoMutation.mutateAsync({
+          filename: file.name,
+          base64Data: dataUrl,
+          userId: userName || "guest",
+          consentGiven: true,
+        });
+        profileQuery.refetch();
+        compatibilityQuery.refetch();
+        setActiveTab("overview");
+        toast.success("Facial colour intelligence analysis complete!");
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to analyze photo");
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSaveManual() {
+    try {
+      await setManualMutation.mutateAsync({
+        userId: userName || "guest",
+        undertone: manualUndertone,
+        contrastLevel: manualContrast,
+        skinTone: manualSkinTone,
+      });
+      profileQuery.refetch();
+      compatibilityQuery.refetch();
+      setActiveTab("overview");
+      toast.success("Manual personal colour profile saved");
+    } catch (err) {
+      toast.error("Failed to save manual profile");
+    }
+  }
+
+  async function handleSetWardrobeOnly() {
+    try {
+      await setWardrobeOnlyMutation.mutateAsync({ userId: userName || "guest" });
+      profileQuery.refetch();
+      compatibilityQuery.refetch();
+      setActiveTab("overview");
+      toast.success("Colour palette inferred directly from your wardrobe collection");
+    } catch (err) {
+      toast.error("Failed to infer profile");
+    }
+  }
+
+  async function handleDeletePhoto() {
+    try {
+      await deletePhotoMutation.mutateAsync({ userId: userName || "guest" });
+      setPhotoPreview(null);
+      profileQuery.refetch();
+      toast.success("Face photo permanently deleted from storage.");
+    } catch (err) {
+      toast.error("Failed to delete photo");
+    }
+  }
+
+  async function handleResetProfile() {
+    try {
+      await deleteProfileMutation.mutateAsync({ userId: userName || "guest" });
+      setPhotoPreview(null);
+      profileQuery.refetch();
+      compatibilityQuery.refetch();
+      toast.success("Colour profile reset");
+    } catch (err) {
+      toast.error("Failed to reset profile");
+    }
+  }
+
+  const paletteData = profile?.paletteData;
+
+  return (
+    <div className="page">
+      <SectionHeading
+        eyebrow="PERSONAL APPEARANCE & COLOUR INTELLIGENCE • STAGE 03"
+        title="Discover Your Natural Harmony."
+        body="Harmonize your wardrobe with your undertones, contrast level, and seasonal palette. Choose face analysis, manual settings, or wardrobe-only inference."
+      />
+
+      {/* MODE TABS */}
+      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "20px" }}>
+        <button
+          type="button"
+          onClick={() => setActiveTab("overview")}
+          style={{
+            background: activeTab === "overview" ? "#3b82f6" : "#1a1a24",
+            color: "#fff",
+            border: "1px solid #2e2e3e",
+            borderRadius: "6px",
+            padding: "8px 16px",
+            cursor: "pointer",
+            fontWeight: 500,
+          }}
+        >
+          Colour Dashboard
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("photo")}
+          style={{
+            background: activeTab === "photo" ? "#3b82f6" : "#1a1a24",
+            color: "#fff",
+            border: "1px solid #2e2e3e",
+            borderRadius: "6px",
+            padding: "8px 16px",
+            cursor: "pointer",
+          }}
+        >
+          Mode 1: Face Photo Analysis (Optional)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("manual")}
+          style={{
+            background: activeTab === "manual" ? "#3b82f6" : "#1a1a24",
+            color: "#fff",
+            border: "1px solid #2e2e3e",
+            borderRadius: "6px",
+            padding: "8px 16px",
+            cursor: "pointer",
+          }}
+        >
+          Mode 2: Manual Profile
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("wardrobe-only")}
+          style={{
+            background: activeTab === "wardrobe-only" ? "#3b82f6" : "#1a1a24",
+            color: "#fff",
+            border: "1px solid #2e2e3e",
+            borderRadius: "6px",
+            padding: "8px 16px",
+            cursor: "pointer",
+          }}
+        >
+          Mode 3: Wardrobe-Only Inference
+        </button>
+      </div>
+
+      {activeTab === "overview" && (
+        <>
+          {profile ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+              {/* SUMMARY CARDS */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
+                <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+                  <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Seasonal Palette</div>
+                  <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#60a5fa", marginTop: "4px" }}>{profile.season || "Universal"}</div>
+                  <div style={{ fontSize: "0.8rem", color: "#94a3b8", marginTop: "4px" }}>{paletteData?.description}</div>
+                </div>
+                <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+                  <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Skin Undertone & Contrast</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 600, color: "#f8fafc", marginTop: "4px", textTransform: "capitalize" }}>
+                    {profile.undertone} Undertone
+                  </div>
+                  <div style={{ fontSize: "0.85rem", color: "#a1a1aa" }}>{profile.contrastLevel} contrast • {profile.skinTone || "Natural tone"}</div>
+                </div>
+                <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+                  <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Wardrobe Alignment Score</div>
+                  <div style={{ fontSize: "1.8rem", fontWeight: 700, color: (compatibility?.overallScore ?? 75) >= 70 ? "#34d399" : "#fbbf24", marginTop: "4px" }}>
+                    {compatibility?.overallScore ?? 75}%
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "#94a3b8" }}>{compatibility?.bestCount ?? 0} best / {compatibility?.totalAnalyzed ?? garments.length} analyzed pieces</div>
+                </div>
+                <div style={{ background: "#161622", padding: "16px", borderRadius: "10px", border: "1px solid #2a2a3c" }}>
+                  <div style={{ fontSize: "0.75rem", color: "#94a3b8", textTransform: "uppercase" }}>Metal Recommendation</div>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 600, color: "#fbbf24", marginTop: "4px" }}>
+                    {paletteData?.metalRecommendation ?? "Gold & Silver"}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "#94a3b8" }}>Best suited for watches, belts & jewelry</div>
+                </div>
+              </div>
+
+              {/* PALETTE SWATCHES */}
+              {paletteData && (
+                <div style={{ background: "#14141e", padding: "20px", borderRadius: "10px", border: "1px solid #262636" }}>
+                  <h3 style={{ margin: "0 0 12px 0", color: "#f8fafc" }}>Your Curated Colour Swatches</h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "10px" }}>
+                    {paletteData.swatches?.map((s: any) => (
+                      <div
+                        key={s.name}
+                        style={{
+                          background: "#1c1c28",
+                          borderRadius: "8px",
+                          overflow: "hidden",
+                          border: "1px solid #2c2c3c",
+                        }}
+                      >
+                        <div style={{ height: "45px", background: s.hex }} />
+                        <div style={{ padding: "8px" }}>
+                          <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#f8fafc" }}>{s.name}</div>
+                          <div style={{ fontSize: "0.7rem", color: s.category === "Best" ? "#34d399" : s.category === "Avoid" ? "#f87171" : "#94a3b8", textTransform: "uppercase" }}>
+                            {s.category}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* WARDROBE COMPATIBILITY RECOMMENDATIONS */}
+              {compatibility && compatibility.recommendations?.length > 0 && (
+                <div style={{ background: "#161622", padding: "20px", borderRadius: "10px", border: "1px solid #2c2c3c" }}>
+                  <h3 style={{ margin: "0 0 10px 0", color: "#f8fafc" }}>Personal Stylist Recommendations</h3>
+                  <ul style={{ margin: 0, paddingLeft: "20px", color: "#cbd5e1", lineHeight: 1.6 }}>
+                    {compatibility.recommendations.map((rec: string, i: number) => (
+                      <li key={i}>{rec}</li>
+                    ))}
+                  </ul>
+                  {compatibility.missingHues && compatibility.missingHues.length > 0 && (
+                    <div style={{ marginTop: "12px", fontSize: "0.85rem", color: "#94a3b8" }}>
+                      Key shades to consider adding: <strong style={{ color: "#60a5fa" }}>{compatibility.missingHues.join(", ")}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* PRIVACY ACTIONS */}
+              <div style={{ display: "flex", gap: "12px", alignItems: "center", marginTop: "10px" }}>
+                {profile.faceImageUrl && (
+                  <button
+                    type="button"
+                    onClick={handleDeletePhoto}
+                    style={{
+                      background: "rgba(239, 68, 68, 0.2)",
+                      color: "#f87171",
+                      border: "1px solid rgba(239, 68, 68, 0.4)",
+                      borderRadius: "6px",
+                      padding: "8px 14px",
+                      cursor: "pointer",
+                      fontSize: "0.85rem",
+                    }}
+                  >
+                    Delete Stored Face Photo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetProfile}
+                  style={{
+                    background: "#222230",
+                    color: "#cbd5e1",
+                    border: "1px solid #333344",
+                    borderRadius: "6px",
+                    padding: "8px 14px",
+                    cursor: "pointer",
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  Reset Profile
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ background: "#161622", padding: "30px", borderRadius: "10px", textAlign: "center", border: "1px solid #28283a" }}>
+              <Palette size={40} color="#60a5fa" style={{ marginBottom: "12px" }} />
+              <h3>No Personal Colour Profile Active</h3>
+              <p style={{ color: "#94a3b8", maxWidth: "480px", margin: "8px auto 20px auto" }}>
+                Discover your seasonal color palette to find garments and outfit harmonies that highlight your natural beauty.
+              </p>
+              <div style={{ display: "flex", justifyContent: "center", gap: "12px" }}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => setActiveTab("photo")}
+                >
+                  Upload Face Photo
+                </button>
+                <button
+                  type="button"
+                  style={{ background: "#222230", color: "#fff", border: "1px solid #333346", borderRadius: "6px", padding: "8px 16px", cursor: "pointer" }}
+                  onClick={() => setActiveTab("manual")}
+                >
+                  Set Manually
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {activeTab === "photo" && (
+        <div style={{ background: "#161622", padding: "24px", borderRadius: "10px", border: "1px solid #2c2c3c", maxWidth: "600px" }}>
+          <h3>Mode 1: Facial Photo Analysis</h3>
+          <p style={{ color: "#94a3b8", fontSize: "0.9rem", lineHeight: 1.5 }}>
+            Upload a clear, front-facing portrait taken in neutral natural light without heavy filters or makeup.
+          </p>
+
+          {/* Privacy Consent Box */}
+          <div
+            style={{
+              background: "rgba(59, 130, 246, 0.08)",
+              border: "1px solid rgba(59, 130, 246, 0.3)",
+              borderRadius: "8px",
+              padding: "14px",
+              margin: "16px 0",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+              <input
+                type="checkbox"
+                id="consentCheckbox"
+                checked={consentGiven}
+                onChange={e => setConsentGiven(e.target.checked)}
+                style={{ marginTop: "4px" }}
+              />
+              <label htmlFor="consentCheckbox" style={{ fontSize: "0.85rem", color: "#cbd5e1", lineHeight: 1.4 }}>
+                <strong>Privacy Consent:</strong> I authorize THREADSENSE AI to process this photo exclusively to detect skin undertone and color harmony. I understand I can permanently delete this photo at any time.
+              </label>
+            </div>
+          </div>
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={e => handlePhotoUpload(e.target.files)}
+          />
+
+          <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!consentGiven || analyzePhotoMutation.isPending}
+              onClick={() => fileRef.current?.click()}
+            >
+              {analyzePhotoMutation.isPending ? "Analyzing Undertones..." : "Select Portrait Photo"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "manual" && (
+        <div style={{ background: "#161622", padding: "24px", borderRadius: "10px", border: "1px solid #2c2c3c", maxWidth: "600px" }}>
+          <h3>Mode 2: Manual Appearance Profile</h3>
+          <p style={{ color: "#94a3b8", fontSize: "0.9rem" }}>
+            Configure your undertone and contrast settings directly without uploading any photo.
+          </p>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: "16px" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px", color: "#cbd5e1", fontSize: "0.9rem" }}>
+              Skin Undertone
+              <select
+                value={manualUndertone}
+                onChange={e => setManualUndertone(e.target.value as any)}
+                style={{ background: "#121218", color: "#fff", border: "1px solid #333346", borderRadius: "6px", padding: "10px" }}
+              >
+                <option value="warm">Warm (Gold / Peach / Olive)</option>
+                <option value="cool">Cool (Pink / Blue / Rosy)</option>
+                <option value="neutral">Neutral (Balanced)</option>
+                <option value="uncertain">Uncertain / Universal</option>
+              </select>
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px", color: "#cbd5e1", fontSize: "0.9rem" }}>
+              Contrast Level
+              <select
+                value={manualContrast}
+                onChange={e => setManualContrast(e.target.value as any)}
+                style={{ background: "#121218", color: "#fff", border: "1px solid #333346", borderRadius: "6px", padding: "10px" }}
+              >
+                <option value="low">Low (Subtle contrast between hair, skin, and eyes)</option>
+                <option value="medium">Medium (Moderate contrast)</option>
+                <option value="high">High (Striking, sharp contrast e.g. dark hair with fair/deep skin)</option>
+              </select>
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px", color: "#cbd5e1", fontSize: "0.9rem" }}>
+              Skin Tone Description (Optional)
+              <input
+                value={manualSkinTone}
+                onChange={e => setManualSkinTone(e.target.value)}
+                placeholder="e.g. Medium Olive, Fair Warm, Deep Amber"
+                style={{ background: "#121218", color: "#fff", border: "1px solid #333346", borderRadius: "6px", padding: "10px" }}
+              />
+            </label>
+
+            <button
+              type="button"
+              className="primary-button"
+              style={{ marginTop: "10px" }}
+              onClick={handleSaveManual}
+            >
+              Generate Seasonal Palette
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "wardrobe-only" && (
+        <div style={{ background: "#161622", padding: "24px", borderRadius: "10px", border: "1px solid #2c2c3c", maxWidth: "600px" }}>
+          <h3>Mode 3: Wardrobe-Only Inference</h3>
+          <p style={{ color: "#94a3b8", fontSize: "0.9rem", lineHeight: 1.5 }}>
+            No facial data required. THREADSENSE AI will analyze the color frequencies in your current collection ({garments.length} pieces) to deduce your natural palette orientation.
+          </p>
+
+          <button
+            type="button"
+            className="primary-button"
+            style={{ marginTop: "16px" }}
+            onClick={handleSetWardrobeOnly}
+          >
+            Infer Palette From Closet
+          </button>
+        </div>
+      )}
     </div>
   );
 }

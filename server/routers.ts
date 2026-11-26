@@ -355,6 +355,166 @@ export const wardrobeRouter = router({
     }),
 });
 
+import {
+  validateFaceImageBuffer,
+  analyzeFaceWithMultimodalAI,
+  createManualColourProfile,
+  createWardrobeInferredProfile,
+  calculateWardrobeColourCompatibility,
+  SEASONAL_PALETTES,
+} from "./appearanceAnalysis";
+
+export const colourProfileRouter = router({
+  getProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const profile = await getUserColourProfile(uid);
+      if (!profile) return null;
+      let parsedPalette = null;
+      try {
+        if (profile.paletteData) parsedPalette = JSON.parse(profile.paletteData);
+      } catch {}
+      return {
+        ...profile,
+        paletteData: parsedPalette || (profile.season ? (SEASONAL_PALETTES as any)[profile.season] : null),
+      };
+    }),
+
+  setManualProfile: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        undertone: z.enum(["warm", "cool", "neutral", "uncertain"]),
+        contrastLevel: z.enum(["low", "medium", "high"]),
+        skinTone: z.string().optional(),
+        hairColour: z.string().optional(),
+        eyeColour: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const result = createManualColourProfile(input);
+      const stamp = Date.now();
+      const saved = await upsertUserColourProfile({
+        id: `cp-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        mode: "manual",
+        skinTone: result.skinTone,
+        undertone: result.undertone,
+        contrastLevel: result.contrastLevel,
+        hairColour: result.hairColour ?? null,
+        eyeColour: result.eyeColour ?? null,
+        season: result.season,
+        faceImageUrl: null,
+        paletteData: JSON.stringify(result.paletteData),
+        confidence: result.confidence,
+        source: "manual",
+      });
+      return { ...saved, paletteData: result.paletteData };
+    }),
+
+  setWardrobeOnlyProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const items = await getUserWardrobe(uid, false);
+      const result = createWardrobeInferredProfile(items);
+      const stamp = Date.now();
+      const saved = await upsertUserColourProfile({
+        id: `cp-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        mode: "wardrobe-only",
+        skinTone: result.skinTone,
+        undertone: result.undertone,
+        contrastLevel: result.contrastLevel,
+        season: result.season,
+        faceImageUrl: null,
+        paletteData: JSON.stringify(result.paletteData),
+        confidence: result.confidence,
+        source: "wardrobe-inferred",
+      });
+      return { ...saved, paletteData: result.paletteData };
+    }),
+
+  analyzeFacePhoto: publicProcedure
+    .input(
+      z.object({
+        filename: z.string(),
+        base64Data: z.string(),
+        userId: z.string().optional(),
+        consentGiven: z.boolean(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!input.consentGiven) {
+        throw new Error("User consent is required for face photo appearance analysis.");
+      }
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      let base64Clean = input.base64Data;
+      if (base64Clean.includes(";base64,")) {
+        base64Clean = base64Clean.split(";base64,")[1];
+      }
+      const buffer = Buffer.from(base64Clean, "base64");
+      const validation = validateFaceImageBuffer(buffer);
+      if (!validation.isValid) {
+        throw new Error(validation.notes.join("; ") || "Invalid image buffer");
+      }
+
+      const { url } = await storagePut(`faces/${input.filename}`, buffer, "image/jpeg");
+      const result = await analyzeFaceWithMultimodalAI(buffer, url);
+      const stamp = Date.now();
+      const saved = await upsertUserColourProfile({
+        id: `cp-${stamp}-${crypto.randomBytes(3).toString("hex")}`,
+        userId: uid,
+        mode: "face-photo",
+        skinTone: result.skinTone,
+        undertone: result.undertone,
+        contrastLevel: result.contrastLevel,
+        hairColour: result.hairColour ?? null,
+        eyeColour: result.eyeColour ?? null,
+        season: result.season,
+        faceImageUrl: url,
+        paletteData: JSON.stringify(result.paletteData),
+        confidence: result.confidence,
+        source: result.source,
+      });
+
+      return {
+        ...saved,
+        paletteData: result.paletteData,
+        validationNotes: validation.notes,
+      };
+    }),
+
+  deleteFacePhoto: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const success = await deleteFaceImage(uid);
+      return { success };
+    }),
+
+  deleteProfile: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const success = await deleteUserColourProfile(uid);
+      return { success };
+    }),
+
+  getCompatibility: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const profile = await getUserColourProfile(uid);
+      const items = await getUserWardrobe(uid, false);
+      const seasonKey: any = profile?.season || "Universal";
+      const palette = (SEASONAL_PALETTES as any)[seasonKey] || SEASONAL_PALETTES.Universal;
+      return calculateWardrobeColourCompatibility(palette, items);
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -368,6 +528,7 @@ export const appRouter = router({
     }),
   }),
   wardrobe: wardrobeRouter,
+  colourProfile: colourProfileRouter,
 });
 
 export type AppRouter = typeof appRouter;
