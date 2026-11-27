@@ -815,7 +815,22 @@ import {
   saveVirtualTryOnSession,
   getUserTryOnSessions,
   deleteVirtualTryOnSession,
+  getGarmentCareProfile,
+  upsertGarmentCareProfile,
+  getUserCareProfiles,
+  saveGarmentCareLabel,
+  getGarmentCareLabels,
+  logGarmentMaintenance,
+  getGarmentMaintenanceLogs,
+  recordStainTreatment,
+  getStainTreatmentRecords,
+  getClothingCareDashboardOverview,
 } from "./db";
+import {
+  generateGarmentCarePlan,
+  scanCareLabelWithVision,
+  getStainRemovalGuide,
+} from "./clothingCareEngine";
 import {
   consultAiStylist,
   analyzeWardrobeGaps,
@@ -1042,6 +1057,250 @@ export const virtualStylingRouter = router({
     }),
 });
 
+// -------------------------------------------------------------
+// STAGE 08: INTELLIGENT CLOTHING CARE ROUTER
+// -------------------------------------------------------------
+export const clothingCareRouter = router({
+  getOverview: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getClothingCareDashboardOverview(uid);
+    }),
+
+  getWardrobeCareList: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const garments = await getUserWardrobe(uid, false);
+      const profiles = await getUserCareProfiles(uid);
+      const profileMap = new Map(profiles.map(p => [p.garmentId, p]));
+
+      return garments.map(g => {
+        const profile = profileMap.get(g.id);
+        const plan = generateGarmentCarePlan(g, profile);
+        return {
+          garment: g,
+          careProfile: profile || null,
+          carePlan: plan,
+        };
+      });
+    }),
+
+  getCareProfile: publicProcedure
+    .input(z.object({ garmentId: z.string(), userId: z.string().optional() }))
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const garment = await getWardrobeItem(input.garmentId, uid);
+      if (!garment) throw new Error("Garment not found");
+
+      const profile = await getGarmentCareProfile(input.garmentId, uid);
+      const labels = await getGarmentCareLabels(input.garmentId, uid);
+      const maintenanceLogs = await getGarmentMaintenanceLogs(input.garmentId, uid);
+      const latestLabel = labels[0] || null;
+
+      const carePlan = generateGarmentCarePlan(garment, profile, latestLabel);
+
+      return {
+        garment,
+        careProfile: profile || null,
+        carePlan,
+        labels,
+        maintenanceLogs,
+      };
+    }),
+
+  saveCareProfile: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        userId: z.string().optional(),
+        fabric: z.string().default("Cotton"),
+        fabricSource: z.enum(["label_confirmed", "user_confirmed", "product_info", "ai_estimated", "unknown"]).default("user_confirmed"),
+        fabricConfidence: z.number().default(90),
+        washingMethod: z.string().default("Machine wash"),
+        waterTemperature: z.string().default("30°C"),
+        detergentRecommendation: z.string().optional(),
+        bleachingInstructions: z.string().default("Do not bleach"),
+        dryingMethod: z.string().default("Air dry"),
+        dryingInstructions: z.string().optional(),
+        ironingAllowed: z.boolean().default(true),
+        ironingTemperature: z.string().default("Medium heat (150°C)"),
+        ironingInstructions: z.string().optional(),
+        dryCleaningInstructions: z.string().default("Not required"),
+        precautions: z.array(z.string()).optional(),
+        specialCareNotes: z.string().optional(),
+        careLabelVerified: z.boolean().default(false),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const saved = await upsertGarmentCareProfile({
+        garmentId: input.garmentId,
+        userId: uid,
+        fabric: input.fabric,
+        fabricSource: input.fabricSource,
+        fabricConfidence: input.fabricConfidence,
+        washingMethod: input.washingMethod,
+        waterTemperature: input.waterTemperature,
+        detergentRecommendation: input.detergentRecommendation ?? null,
+        bleachingInstructions: input.bleachingInstructions,
+        dryingMethod: input.dryingMethod,
+        dryingInstructions: input.dryingInstructions ?? null,
+        ironingAllowed: input.ironingAllowed ? 1 : 0,
+        ironingTemperature: input.ironingTemperature,
+        ironingInstructions: input.ironingInstructions ?? null,
+        dryCleaningInstructions: input.dryCleaningInstructions,
+        precautions: input.precautions ? JSON.stringify(input.precautions) : null,
+        specialCareNotes: input.specialCareNotes ?? null,
+        careLabelVerified: input.careLabelVerified ? 1 : 0,
+      });
+
+      // Sync confirmed fabric back to wardrobe item
+      await updateWardrobeItem(input.garmentId, uid, { fabric: input.fabric });
+
+      return saved;
+    }),
+
+  scanCareLabel: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        imageBase64: z.string(),
+        imageFilename: z.string().default("care-label.jpg"),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+
+      let cleanBase64 = input.imageBase64;
+      if (cleanBase64.includes(";base64,")) {
+        cleanBase64 = cleanBase64.split(";base64,")[1];
+      }
+      const buffer = Buffer.from(cleanBase64, "base64");
+
+      const { url } = await storagePut(
+        `care-labels/${Date.now()}-${input.imageFilename}`,
+        buffer,
+        "image/jpeg"
+      );
+
+      const parsed = await scanCareLabelWithVision(input.imageBase64);
+
+      const savedLabel = await saveGarmentCareLabel({
+        garmentId: input.garmentId,
+        userId: uid,
+        imageUrl: url,
+        rawOcrText: parsed.rawText,
+        detectedSymbols: JSON.stringify(parsed.detectedSymbols),
+        extractedInstructions: JSON.stringify({
+          washingMethod: parsed.washingMethod,
+          waterTemperature: parsed.waterTemperature,
+          bleachInstruction: parsed.bleachInstruction,
+          dryingInstruction: parsed.dryingInstruction,
+          ironingInstruction: parsed.ironingInstruction,
+          dryCleanInstruction: parsed.dryCleanInstruction,
+        }),
+        userNotes: "Scanned via Care Label Scanner",
+      });
+
+      // Automatically sync confirmed care label into the garment's care profile
+      const currentProfile = await getGarmentCareProfile(input.garmentId, uid);
+      await upsertGarmentCareProfile({
+        garmentId: input.garmentId,
+        userId: uid,
+        fabric: currentProfile?.fabric || "Cotton",
+        fabricSource: "label_confirmed",
+        fabricConfidence: 98,
+        washingMethod: parsed.washingMethod,
+        waterTemperature: parsed.waterTemperature,
+        bleachingInstructions: parsed.bleachInstruction,
+        dryingMethod: parsed.dryingInstruction,
+        ironingAllowed: /do not iron/i.test(parsed.ironingInstruction) ? 0 : 1,
+        ironingTemperature: parsed.ironingInstruction,
+        dryCleaningInstructions: parsed.dryCleanInstruction,
+        careLabelVerified: 1,
+      });
+
+      return {
+        label: savedLabel,
+        parsed,
+      };
+    }),
+
+  getStainGuide: publicProcedure
+    .input(
+      z.object({
+        stainType: z.string(),
+        fabricType: z.string(),
+        isDried: z.boolean().default(false),
+        garmentColor: z.string().optional(),
+        garmentId: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const guide = getStainRemovalGuide({
+        stainType: input.stainType,
+        fabricType: input.fabricType,
+        isDried: input.isDried,
+        garmentColor: input.garmentColor,
+      });
+
+      // Record this treatment lookup for user history
+      await recordStainTreatment({
+        userId: uid,
+        garmentId: input.garmentId ?? null,
+        stainType: input.stainType,
+        fabricType: input.fabricType,
+        isDried: input.isDried ? 1 : 0,
+        garmentColor: input.garmentColor ?? null,
+        recommendedTreatment: JSON.stringify(guide),
+      });
+
+      return guide;
+    }),
+
+  logMaintenance: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        actionType: z.enum(["wash", "iron", "repair", "condition_update", "dry_clean"]),
+        newCondition: z.string().optional(),
+        notes: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const garment = await getWardrobeItem(input.garmentId, uid);
+      return await logGarmentMaintenance({
+        garmentId: input.garmentId,
+        userId: uid,
+        actionType: input.actionType,
+        previousCondition: garment?.condition || "Good",
+        newCondition: input.newCondition ?? garment?.condition ?? "Good",
+        notes: input.notes ?? null,
+      });
+    }),
+
+  getMaintenanceLogs: publicProcedure
+    .input(z.object({ garmentId: z.string(), userId: z.string().optional() }))
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await getGarmentMaintenanceLogs(input.garmentId, uid);
+    }),
+
+  getStainHistory: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getStainTreatmentRecords(uid);
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -1060,6 +1319,7 @@ export const appRouter = router({
   recommendation: recommendationRouter,
   stylist: stylistRouter,
   virtualStyling: virtualStylingRouter,
+  clothingCare: clothingCareRouter,
 });
 
 export type AppRouter = typeof appRouter;

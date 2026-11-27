@@ -58,6 +58,7 @@ import ThreadView3D from "@/components/ThreadView3D";
 import BrandLogo from "@/components/BrandLogo";
 import AiFashionStylistSection from "@/components/AiFashionStylistSection";
 import VirtualStylingDashboard from "@/components/VirtualStylingDashboard";
+import ClothingCareDashboard from "@/components/ClothingCareDashboard";
 import { trpc } from "@/lib/trpc";
 
 type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
@@ -68,6 +69,7 @@ type View =
   | "body"
   | "stylelab"
   | "threadview"
+  | "care"
   | "favorites"
   | "history"
   | "planner"
@@ -409,6 +411,7 @@ const NAV_ITEMS: { id: View; label: string; icon: typeof HomeIcon }[] = [
   { id: "body", label: "Body & Fit", icon: Ruler },
   { id: "stylelab", label: "Style Lab", icon: WandSparkles },
   { id: "threadview", label: "ThreadView", icon: Eye },
+  { id: "care", label: "Clothing Care", icon: Droplets },
   { id: "favorites", label: "Favorites", icon: FolderHeart },
   { id: "history", label: "History", icon: History },
   { id: "planner", label: "Weekly planner", icon: CalendarDays },
@@ -1371,6 +1374,14 @@ export default function Home({
               onFavorite={() => addFavorite(selectedOutfit)}
               onConfirm={() => confirmOutfit(selectedOutfit)}
               onPlanner={() => selectView("planner")}
+            />
+          )}
+          {view === "care" && (
+            <ClothingCareDashboard
+              userName={name}
+              onSelectGarment={(g) => {
+                selectGarment(g);
+              }}
             />
           )}
           {view === "favorites" && (

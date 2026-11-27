@@ -211,3 +211,81 @@ export const virtualTryOnSessions = mysqlTable("virtual_try_on_sessions", {
 
 export type VirtualTryOnSession = typeof virtualTryOnSessions.$inferSelect;
 export type InsertVirtualTryOnSession = typeof virtualTryOnSessions.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 08 — INTELLIGENT CLOTHING CARE & WASHING RECOMMENDATIONS
+// -------------------------------------------------------------
+export const garmentCareProfiles = mysqlTable("garment_care_profiles", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull().unique(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  fabric: varchar("fabric", { length: 128 }).notNull().default("Cotton"),
+  fabricSource: varchar("fabricSource", { length: 32 }).default("user_confirmed").notNull(), // 'label_confirmed', 'user_confirmed', 'product_info', 'ai_estimated', 'unknown'
+  fabricConfidence: int("fabricConfidence").default(85),
+  washingMethod: varchar("washingMethod", { length: 64 }).default("Machine wash").notNull(),
+  waterTemperature: varchar("waterTemperature", { length: 32 }).default("30°C").notNull(),
+  detergentRecommendation: text("detergentRecommendation"),
+  bleachingInstructions: varchar("bleachingInstructions", { length: 64 }).default("Do not bleach"),
+  dryingMethod: varchar("dryingMethod", { length: 64 }).default("Air dry").notNull(),
+  dryingInstructions: text("dryingInstructions"),
+  ironingAllowed: int("ironingAllowed").default(1).notNull(), // 1 = yes, 0 = no
+  ironingTemperature: varchar("ironingTemperature", { length: 64 }).default("Medium heat (150°C)"),
+  ironingInstructions: text("ironingInstructions"),
+  dryCleaningInstructions: varchar("dryCleaningInstructions", { length: 64 }).default("Not required"),
+  precautions: text("precautions"), // JSON array of strings: e.g. ["Turn inside out", "Wash with like colors"]
+  specialCareNotes: text("specialCareNotes"),
+  careLabelVerified: int("careLabelVerified").default(0).notNull(), // 1 = verified via label scan
+  lastWashedAt: timestamp("lastWashedAt"),
+  lastIronedAt: timestamp("lastIronedAt"),
+  lastRepairedAt: timestamp("lastRepairedAt"),
+  maintenanceNotes: text("maintenanceNotes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type GarmentCareProfile = typeof garmentCareProfiles.$inferSelect;
+export type InsertGarmentCareProfile = typeof garmentCareProfiles.$inferInsert;
+
+export const garmentCareLabels = mysqlTable("garment_care_labels", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  imageUrl: text("imageUrl").notNull(),
+  rawOcrText: text("rawOcrText"),
+  detectedSymbols: text("detectedSymbols"), // JSON array of detected symbols
+  extractedInstructions: text("extractedInstructions"), // JSON of parsed instructions
+  userNotes: text("userNotes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type GarmentCareLabel = typeof garmentCareLabels.$inferSelect;
+export type InsertGarmentCareLabel = typeof garmentCareLabels.$inferInsert;
+
+export const garmentMaintenanceLogs = mysqlTable("garment_maintenance_logs", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  actionType: varchar("actionType", { length: 32 }).notNull(), // 'wash', 'iron', 'repair', 'condition_update', 'dry_clean'
+  previousCondition: varchar("previousCondition", { length: 32 }),
+  newCondition: varchar("newCondition", { length: 32 }),
+  notes: text("notes"),
+  loggedAt: timestamp("loggedAt").defaultNow().notNull(),
+});
+
+export type GarmentMaintenanceLog = typeof garmentMaintenanceLogs.$inferSelect;
+export type InsertGarmentMaintenanceLog = typeof garmentMaintenanceLogs.$inferInsert;
+
+export const stainTreatmentRecords = mysqlTable("stain_treatment_records", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  stainType: varchar("stainType", { length: 64 }).notNull(),
+  fabricType: varchar("fabricType", { length: 64 }).notNull(),
+  isDried: int("isDried").default(0).notNull(), // 0 = fresh, 1 = dried
+  garmentColor: varchar("garmentColor", { length: 32 }),
+  recommendedTreatment: text("recommendedTreatment").notNull(), // JSON
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type StainTreatmentRecord = typeof stainTreatmentRecords.$inferSelect;
+export type InsertStainTreatmentRecord = typeof stainTreatmentRecords.$inferInsert;

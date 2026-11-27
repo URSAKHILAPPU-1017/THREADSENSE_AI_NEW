@@ -120,6 +120,18 @@ import {
   virtualTryOnSessions,
   VirtualTryOnSession,
   InsertVirtualTryOnSession,
+  garmentCareProfiles,
+  GarmentCareProfile,
+  InsertGarmentCareProfile,
+  garmentCareLabels,
+  GarmentCareLabel,
+  InsertGarmentCareLabel,
+  garmentMaintenanceLogs,
+  GarmentMaintenanceLog,
+  InsertGarmentMaintenanceLog,
+  stainTreatmentRecords,
+  StainTreatmentRecord,
+  InsertStainTreatmentRecord,
 } from "../drizzle/schema";
 
 const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -1160,6 +1172,387 @@ export async function deleteVirtualTryOnSession(id: string, userId: string): Pro
     return true;
   }
   return false;
+}
+
+// -------------------------------------------------------------
+// STAGE 08: INTELLIGENT CLOTHING CARE & WASHING DATA
+// -------------------------------------------------------------
+const LOCAL_CARE_PROFILES_FILE = path.join(LOCAL_DATA_DIR, "care_profiles.json");
+const LOCAL_CARE_LABELS_FILE = path.join(LOCAL_DATA_DIR, "care_labels.json");
+const LOCAL_MAINTENANCE_LOGS_FILE = path.join(LOCAL_DATA_DIR, "maintenance_logs.json");
+const LOCAL_STAINS_FILE = path.join(LOCAL_DATA_DIR, "stain_treatments.json");
+
+function readLocalCareProfiles(): GarmentCareProfile[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_CARE_PROFILES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_CARE_PROFILES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalCareProfiles(items: GarmentCareProfile[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_CARE_PROFILES_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalCareLabels(): GarmentCareLabel[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_CARE_LABELS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_CARE_LABELS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalCareLabels(items: GarmentCareLabel[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_CARE_LABELS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalMaintenanceLogs(): GarmentMaintenanceLog[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_MAINTENANCE_LOGS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_MAINTENANCE_LOGS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalMaintenanceLogs(items: GarmentMaintenanceLog[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_MAINTENANCE_LOGS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalStains(): StainTreatmentRecord[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_STAINS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_STAINS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalStains(items: StainTreatmentRecord[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_STAINS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export async function getGarmentCareProfile(
+  garmentId: string,
+  userId: string
+): Promise<GarmentCareProfile | undefined> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const results = await db
+        .select()
+        .from(garmentCareProfiles)
+        .where(and(eq(garmentCareProfiles.garmentId, garmentId), eq(garmentCareProfiles.userId, userId)))
+        .limit(1);
+      if (results.length > 0) return results[0];
+    } catch (err) {
+      console.warn("[Database] MySQL care profile query failed:", err);
+    }
+  }
+  return readLocalCareProfiles().find(p => p.garmentId === garmentId && p.userId === userId);
+}
+
+export type InsertCareProfileInput = Omit<InsertGarmentCareProfile, "id"> & { id?: string };
+export type InsertCareLabelInput = Omit<InsertGarmentCareLabel, "id"> & { id?: string };
+export type InsertMaintenanceLogInput = Omit<InsertGarmentMaintenanceLog, "id"> & { id?: string };
+export type InsertStainTreatmentInput = Omit<InsertStainTreatmentRecord, "id"> & { id?: string };
+
+export async function upsertGarmentCareProfile(
+  profile: InsertCareProfileInput
+): Promise<GarmentCareProfile> {
+  const db = await getDb();
+  const now = new Date();
+  const full: GarmentCareProfile = {
+    id: profile.id || `care-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: profile.garmentId,
+    userId: profile.userId,
+    fabric: profile.fabric || "Cotton",
+    fabricSource: profile.fabricSource || "user_confirmed",
+    fabricConfidence: profile.fabricConfidence ?? 85,
+    washingMethod: profile.washingMethod || "Machine wash",
+    waterTemperature: profile.waterTemperature || "30°C",
+    detergentRecommendation: profile.detergentRecommendation ?? null,
+    bleachingInstructions: profile.bleachingInstructions || "Do not bleach",
+    dryingMethod: profile.dryingMethod || "Air dry",
+    dryingInstructions: profile.dryingInstructions ?? null,
+    ironingAllowed: profile.ironingAllowed !== undefined ? Number(profile.ironingAllowed) : 1,
+    ironingTemperature: profile.ironingTemperature || "Medium heat (150°C)",
+    ironingInstructions: profile.ironingInstructions ?? null,
+    dryCleaningInstructions: profile.dryCleaningInstructions || "Not required",
+    precautions: profile.precautions ?? null,
+    specialCareNotes: profile.specialCareNotes ?? null,
+    careLabelVerified: profile.careLabelVerified !== undefined ? Number(profile.careLabelVerified) : 0,
+    lastWashedAt: profile.lastWashedAt ? new Date(profile.lastWashedAt) : null,
+    lastIronedAt: profile.lastIronedAt ? new Date(profile.lastIronedAt) : null,
+    lastRepairedAt: profile.lastRepairedAt ? new Date(profile.lastRepairedAt) : null,
+    maintenanceNotes: profile.maintenanceNotes ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(garmentCareProfiles)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL care profile upsert failed:", err);
+    }
+  }
+
+  const all = readLocalCareProfiles();
+  const idx = all.findIndex(p => p.garmentId === full.garmentId && p.userId === full.userId);
+  if (idx >= 0) {
+    all[idx] = full;
+  } else {
+    all.unshift(full);
+  }
+  writeLocalCareProfiles(all);
+  return full;
+}
+
+export async function getUserCareProfiles(userId: string): Promise<GarmentCareProfile[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(garmentCareProfiles)
+        .where(eq(garmentCareProfiles.userId, userId))
+        .orderBy(desc(garmentCareProfiles.updatedAt));
+    } catch (err) {
+      console.warn("[Database] MySQL care profiles query failed:", err);
+    }
+  }
+  return readLocalCareProfiles().filter(p => p.userId === userId);
+}
+
+export async function saveGarmentCareLabel(
+  label: InsertCareLabelInput
+): Promise<GarmentCareLabel> {
+  const db = await getDb();
+  const now = new Date();
+  const full: GarmentCareLabel = {
+    id: label.id || `label-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: label.garmentId,
+    userId: label.userId,
+    imageUrl: label.imageUrl,
+    rawOcrText: label.rawOcrText ?? null,
+    detectedSymbols: label.detectedSymbols ?? null,
+    extractedInstructions: label.extractedInstructions ?? null,
+    userNotes: label.userNotes ?? null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(garmentCareLabels).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL care label save failed:", err);
+    }
+  }
+
+  const all = readLocalCareLabels();
+  all.unshift(full);
+  writeLocalCareLabels(all);
+  return full;
+}
+
+export async function getGarmentCareLabels(
+  garmentId: string,
+  userId: string
+): Promise<GarmentCareLabel[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(garmentCareLabels)
+        .where(and(eq(garmentCareLabels.garmentId, garmentId), eq(garmentCareLabels.userId, userId)))
+        .orderBy(desc(garmentCareLabels.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL care labels query failed:", err);
+    }
+  }
+  return readLocalCareLabels().filter(l => l.garmentId === garmentId && l.userId === userId);
+}
+
+export async function logGarmentMaintenance(
+  log: InsertMaintenanceLogInput
+): Promise<GarmentMaintenanceLog> {
+  const db = await getDb();
+  const now = new Date();
+  const full: GarmentMaintenanceLog = {
+    id: log.id || `maint-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: log.garmentId,
+    userId: log.userId,
+    actionType: log.actionType,
+    previousCondition: log.previousCondition ?? null,
+    newCondition: log.newCondition ?? null,
+    notes: log.notes ?? null,
+    loggedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(garmentMaintenanceLogs).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL maintenance log failed:", err);
+    }
+  }
+
+  const all = readLocalMaintenanceLogs();
+  all.unshift(full);
+  writeLocalMaintenanceLogs(all);
+
+  // If action was wash or iron, update the care profile timestamp automatically
+  const existingProfile = await getGarmentCareProfile(log.garmentId, log.userId);
+  if (existingProfile) {
+    const updatePatch: Partial<InsertGarmentCareProfile> = {};
+    if (log.actionType === "wash") updatePatch.lastWashedAt = now;
+    if (log.actionType === "iron") updatePatch.lastIronedAt = now;
+    if (log.actionType === "repair") updatePatch.lastRepairedAt = now;
+    await upsertGarmentCareProfile({
+      ...existingProfile,
+      ...updatePatch,
+    });
+  }
+
+  // If newCondition was supplied, also sync back to wardrobe items table
+  if (log.newCondition) {
+    await updateWardrobeItem(log.garmentId, log.userId, {
+      condition: log.newCondition,
+    });
+  }
+
+  return full;
+}
+
+export async function getGarmentMaintenanceLogs(
+  garmentId: string,
+  userId: string
+): Promise<GarmentMaintenanceLog[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(garmentMaintenanceLogs)
+        .where(and(eq(garmentMaintenanceLogs.garmentId, garmentId), eq(garmentMaintenanceLogs.userId, userId)))
+        .orderBy(desc(garmentMaintenanceLogs.loggedAt));
+    } catch (err) {
+      console.warn("[Database] MySQL maintenance logs query failed:", err);
+    }
+  }
+  return readLocalMaintenanceLogs().filter(m => m.garmentId === garmentId && m.userId === userId);
+}
+
+export async function recordStainTreatment(
+  record: InsertStainTreatmentInput
+): Promise<StainTreatmentRecord> {
+  const db = await getDb();
+  const now = new Date();
+  const full: StainTreatmentRecord = {
+    id: record.id || `stain-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: record.garmentId ?? null,
+    userId: record.userId,
+    stainType: record.stainType,
+    fabricType: record.fabricType,
+    isDried: record.isDried ?? 0,
+    garmentColor: record.garmentColor ?? null,
+    recommendedTreatment: record.recommendedTreatment,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(stainTreatmentRecords).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL stain treatment save failed:", err);
+    }
+  }
+
+  const all = readLocalStains();
+  all.unshift(full);
+  writeLocalStains(all);
+  return full;
+}
+
+export async function getStainTreatmentRecords(userId: string): Promise<StainTreatmentRecord[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(stainTreatmentRecords)
+        .where(eq(stainTreatmentRecords.userId, userId))
+        .orderBy(desc(stainTreatmentRecords.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL stains query failed:", err);
+    }
+  }
+  return readLocalStains().filter(s => s.userId === userId);
+}
+
+export async function getClothingCareDashboardOverview(userId: string) {
+  const wardrobe = await getUserWardrobe(userId, false);
+  const careProfiles = await getUserCareProfiles(userId);
+  const careProfileMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+
+  let totalWithCareProfile = 0;
+  let totalMissingCare = 0;
+  let totalDelicate = 0;
+  let totalDryCleanOnly = 0;
+  let totalNeedingRepair = 0;
+  let totalNeedingWash = 0;
+
+  for (const item of wardrobe) {
+    const profile = careProfileMap.get(item.id);
+    const fabric = (profile?.fabric || item.fabric || "").toLowerCase();
+    const condition = (item.condition || "").toLowerCase();
+
+    if (profile) totalWithCareProfile++;
+    else totalMissingCare++;
+
+    if (/silk|wool|cashmere|velvet|chiffon|lace/i.test(fabric) || (profile?.washingMethod || "").toLowerCase().includes("hand")) {
+      totalDelicate++;
+    }
+    if ((profile?.washingMethod || "").toLowerCase().includes("dry clean") || /leather|suede/i.test(fabric)) {
+      totalDryCleanOnly++;
+    }
+    if (condition.includes("repair")) {
+      totalNeedingRepair++;
+    }
+    if (condition.includes("washing") || (item.wearCount ?? 0) >= 3) {
+      totalNeedingWash++;
+    }
+  }
+
+  return {
+    totalGarments: wardrobe.length,
+    totalWithCareProfile,
+    totalMissingCare,
+    totalDelicate,
+    totalDryCleanOnly,
+    totalNeedingRepair,
+    totalNeedingWash,
+  };
 }
 
 
