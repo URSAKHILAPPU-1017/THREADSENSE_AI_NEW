@@ -51,6 +51,7 @@ export const wardrobeItems = mysqlTable("wardrobe_items", {
   formality: varchar("formality", { length: 64 }).default("Casual"),
   tone: varchar("tone", { length: 64 }).default("navy"),
   condition: varchar("condition", { length: 64 }).default("Good"),
+  laundryStatus: varchar("laundryStatus", { length: 64 }).default("Clean"), // 'Clean', 'Needs Washing', 'Scheduled', 'Ready for Washing', 'Washing', 'Washing Completed', 'Needs Drying', 'Drying', 'Drying Completed', 'Needs Ironing', 'Ready to Wear'
   isArchived: int("isArchived").default(0),
   wearCount: int("wearCount").default(0),
   lastWornAt: timestamp("lastWornAt"),
@@ -289,3 +290,83 @@ export const stainTreatmentRecords = mysqlTable("stain_treatment_records", {
 
 export type StainTreatmentRecord = typeof stainTreatmentRecords.$inferSelect;
 export type InsertStainTreatmentRecord = typeof stainTreatmentRecords.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 09 — SMART LAUNDRY PLANNER & AUTOMATED MANAGEMENT
+// -------------------------------------------------------------
+export const laundryLoads = mysqlTable("laundry_loads", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  title: varchar("title", { length: 128 }).notNull(),
+  loadType: varchar("loadType", { length: 64 }).notNull(), // 'dark_cotton', 'light_colors', 'whites', 'delicates', 'hand_wash', 'denim_heavy', 'dry_clean_only', 'custom'
+  status: varchar("status", { length: 32 }).default("Planned").notNull(), // 'Planned', 'Ready', 'Washing', 'Washing Completed', 'Needs Drying', 'Drying', 'Drying Completed', 'Needs Ironing', 'Completed', 'Cancelled'
+  washingMethod: varchar("washingMethod", { length: 64 }).notNull(), // 'Machine wash normal', 'Machine wash gentle', 'Hand wash', 'Professional dry clean'
+  temperature: varchar("temperature", { length: 32 }).notNull(), // 'Cold (20°C)', '30°C', '40°C', '60°C'
+  recommendedCycle: varchar("recommendedCycle", { length: 64 }).default("Normal / Daily"),
+  spinSpeed: varchar("spinSpeed", { length: 64 }).default("800 RPM"),
+  detergentRecommendation: text("detergentRecommendation"),
+  fabricSoftener: varchar("fabricSoftener", { length: 64 }).default("Safe to use"),
+  bleaching: varchar("bleaching", { length: 64 }).default("Do not bleach"),
+  dryingMethod: varchar("dryingMethod", { length: 64 }).default("Air dry"),
+  specialPrecautions: text("specialPrecautions"), // JSON array of strings
+  explanation: text("explanation"), // Detailed explanation of grouping rationale
+  scheduledDate: varchar("scheduledDate", { length: 32 }), // YYYY-MM-DD or 'Today', 'Tomorrow', 'This Weekend'
+  scheduledTime: varchar("scheduledTime", { length: 32 }), // e.g. "10:00 AM"
+  laundryFacility: varchar("laundryFacility", { length: 64 }).default("personal_machine"), // 'personal_machine', 'shared_machine', 'hand_wash', 'external_service'
+  notes: text("notes"),
+  startedAt: timestamp("startedAt"),
+  completedAt: timestamp("completedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type LaundryLoad = typeof laundryLoads.$inferSelect;
+export type InsertLaundryLoad = typeof laundryLoads.$inferInsert;
+
+export const laundryLoadItems = mysqlTable("laundry_load_items", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  loadId: varchar("loadId", { length: 64 }).notNull(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  garmentName: varchar("garmentName", { length: 255 }),
+  garmentCategory: varchar("garmentCategory", { length: 64 }),
+  fabric: varchar("fabric", { length: 64 }),
+  primaryColor: varchar("primaryColor", { length: 64 }),
+  imageUrl: text("imageUrl"),
+  itemStatus: varchar("itemStatus", { length: 64 }).default("Planned"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type LaundryLoadItem = typeof laundryLoadItems.$inferSelect;
+export type InsertLaundryLoadItem = typeof laundryLoadItems.$inferInsert;
+
+export const laundryReminders = mysqlTable("laundry_reminders", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  loadId: varchar("loadId", { length: 64 }),
+  title: varchar("title", { length: 255 }).notNull(),
+  message: text("message").notNull(),
+  type: varchar("type", { length: 32 }).default("scheduled").notNull(), // 'scheduled', 'waiting_wash', 'wash_completed', 'needs_drying', 'needs_ironing', 'general'
+  isRead: int("isRead").default(0).notNull(),
+  isDismissed: int("isDismissed").default(0).notNull(),
+  dueAt: timestamp("dueAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type LaundryReminder = typeof laundryReminders.$inferSelect;
+export type InsertLaundryReminder = typeof laundryReminders.$inferInsert;
+
+export const laundryPreferences = mysqlTable("laundry_preferences", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  facilityType: varchar("facilityType", { length: 64 }).default("personal_machine").notNull(),
+  preferredWashDays: text("preferredWashDays"), // JSON array
+  ecoMode: int("ecoMode").default(1).notNull(), // 1 = prefer cold/30°C and energy savings
+  availableCycles: text("availableCycles"), // JSON array
+  notificationsEnabled: int("notificationsEnabled").default(1).notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type LaundryPreference = typeof laundryPreferences.$inferSelect;
+export type InsertLaundryPreference = typeof laundryPreferences.$inferInsert;
+

@@ -825,7 +825,27 @@ import {
   recordStainTreatment,
   getStainTreatmentRecords,
   getClothingCareDashboardOverview,
+  createLaundryLoad,
+  getUserLaundryLoads,
+  getLaundryLoad,
+  updateLaundryLoadStatus,
+  deleteLaundryLoad,
+  updateGarmentLaundryStatus,
+  bulkUpdateGarmentLaundryStatus,
+  getUserLaundryReminders,
+  createLaundryReminder,
+  dismissLaundryReminder,
+  getUserLaundryPreferences,
+  upsertUserLaundryPreferences,
+  getSmartLaundryDashboardOverview,
 } from "./db";
+import {
+  generateSmartLaundryPlan,
+  validateManualLoadSelection,
+  evaluateLoadOptimization,
+  consultAiLaundryAssistant,
+  isGarmentInLaundry,
+} from "./laundryPlannerEngine";
 import {
   generateGarmentCarePlan,
   scanCareLabelWithVision,
@@ -1301,6 +1321,363 @@ export const clothingCareRouter = router({
     }),
 });
 
+// -------------------------------------------------------------
+// STAGE 09: SMART LAUNDRY PLANNER & MANAGEMENT ROUTER
+// -------------------------------------------------------------
+export const laundryRouter = router({
+  getOverview: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getSmartLaundryDashboardOverview(uid);
+    }),
+
+  getGarments: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        filter: z.enum(["all", "needs_washing", "in_laundry", "clean"]).default("all"),
+      }).optional()
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const careProfiles = await getUserCareProfiles(uid);
+      const careMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+
+      const mapped = wardrobe.map(g => ({
+        ...g,
+        careProfile: careMap.get(g.id) || null,
+        isInLaundry: isGarmentInLaundry(g.laundryStatus),
+      }));
+
+      if (input?.filter === "needs_washing") {
+        return mapped.filter(
+          g =>
+            g.laundryStatus === "Needs Washing" ||
+            (g.condition || "").toLowerCase().includes("wash") ||
+            (g.wearCount ?? 0) >= 3
+        );
+      }
+      if (input?.filter === "in_laundry") {
+        return mapped.filter(g => g.isInLaundry);
+      }
+      if (input?.filter === "clean") {
+        return mapped.filter(g => !g.isInLaundry && g.laundryStatus !== "Needs Washing");
+      }
+      return mapped;
+    }),
+
+  generatePlan: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const careProfiles = await getUserCareProfiles(uid);
+      const careMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+
+      // Identify garments needing washing
+      const needingWash = wardrobe.filter(
+        g =>
+          g.laundryStatus === "Needs Washing" ||
+          (g.condition || "").toLowerCase().includes("wash") ||
+          (g.wearCount ?? 0) >= 3
+      );
+
+      const planResult = generateSmartLaundryPlan(needingWash, careMap);
+
+      // Enhance loads with optimization advice
+      const enhancedLoads = planResult.loads.map(load => ({
+        ...load,
+        optimization: evaluateLoadOptimization(load),
+      }));
+
+      return {
+        loads: enhancedLoads,
+        totalGarmentsProcessed: planResult.totalGarmentsProcessed,
+        dryCleanItemsCount: planResult.dryCleanItemsCount,
+        explanationSummary: planResult.explanationSummary,
+      };
+    }),
+
+  validateManualLoad: publicProcedure
+    .input(
+      z.object({
+        garmentIds: z.array(z.string()),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const careProfiles = await getUserCareProfiles(uid);
+      const careMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+
+      const selected = wardrobe.filter(w => input.garmentIds.includes(w.id));
+      return validateManualLoadSelection(selected, careMap);
+    }),
+
+  createLoad: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        title: z.string(),
+        loadType: z.enum([
+          "dark_cotton",
+          "light_colors",
+          "whites",
+          "delicates",
+          "hand_wash",
+          "denim_heavy",
+          "dry_clean_only",
+          "custom",
+        ]),
+        washingMethod: z.string(),
+        temperature: z.string(),
+        recommendedCycle: z.string().default("Normal / Daily"),
+        spinSpeed: z.string().default("800 RPM"),
+        detergentRecommendation: z.string().optional(),
+        fabricSoftener: z.string().default("Safe to use"),
+        bleaching: z.string().default("Do not bleach"),
+        dryingMethod: z.string().default("Air dry"),
+        specialPrecautions: z.array(z.string()).optional(),
+        explanation: z.string().optional(),
+        scheduledDate: z.string().optional(),
+        scheduledTime: z.string().optional(),
+        laundryFacility: z.enum(["personal_machine", "shared_machine", "hand_wash", "external_service"]).default("personal_machine"),
+        notes: z.string().optional(),
+        garmentIds: z.array(z.string()),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const selected = wardrobe.filter(w => input.garmentIds.includes(w.id));
+
+      const loadItems = selected.map(g => ({
+        garmentId: g.id,
+        userId: uid,
+        garmentName: g.name,
+        garmentCategory: g.category,
+        fabric: g.fabric ?? "Cotton",
+        primaryColor: g.primaryColor,
+        imageUrl: g.imageUrl,
+        itemStatus: "Scheduled",
+      }));
+
+      const created = await createLaundryLoad(
+        {
+          userId: uid,
+          title: input.title,
+          loadType: input.loadType,
+          status: "Planned",
+          washingMethod: input.washingMethod,
+          temperature: input.temperature,
+          recommendedCycle: input.recommendedCycle,
+          spinSpeed: input.spinSpeed,
+          detergentRecommendation: input.detergentRecommendation ?? null,
+          fabricSoftener: input.fabricSoftener,
+          bleaching: input.bleaching,
+          dryingMethod: input.dryingMethod,
+          specialPrecautions: input.specialPrecautions ? JSON.stringify(input.specialPrecautions) : null,
+          explanation: input.explanation ?? null,
+          scheduledDate: input.scheduledDate ?? null,
+          scheduledTime: input.scheduledTime ?? null,
+          laundryFacility: input.laundryFacility,
+          notes: input.notes ?? null,
+        },
+        loadItems
+      );
+
+      // Create reminder if scheduledDate is provided
+      if (input.scheduledDate) {
+        await createLaundryReminder({
+          userId: uid,
+          loadId: created.id,
+          title: `Upcoming Laundry: ${input.title}`,
+          message: `Scheduled for ${input.scheduledDate}${input.scheduledTime ? ` at ${input.scheduledTime}` : ""} (${selected.length} items).`,
+          type: "scheduled",
+        });
+      }
+
+      return created;
+    }),
+
+  getLoads: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserLaundryLoads(uid);
+    }),
+
+  updateLoadStatus: publicProcedure
+    .input(
+      z.object({
+        loadId: z.string(),
+        userId: z.string().optional(),
+        status: z.enum([
+          "Planned",
+          "Ready",
+          "Washing",
+          "Washing Completed",
+          "Needs Drying",
+          "Drying",
+          "Drying Completed",
+          "Needs Ironing",
+          "Completed",
+          "Cancelled",
+        ]),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const updated = await updateLaundryLoadStatus(input.loadId, uid, input.status);
+
+      // Generate in-app reminders based on stage
+      if (input.status === "Washing Completed") {
+        await createLaundryReminder({
+          userId: uid,
+          loadId: input.loadId,
+          title: "Washing Cycle Finished!",
+          message: "Remove clothes promptly from the machine to prevent dampness and mildew. Next step: Drying.",
+          type: "wash_completed",
+        });
+      } else if (input.status === "Drying Completed") {
+        await createLaundryReminder({
+          userId: uid,
+          loadId: input.loadId,
+          title: "Drying Completed",
+          message: "Clothes are dry and ready for folding or ironing.",
+          type: "needs_ironing",
+        });
+      }
+
+      return updated;
+    }),
+
+  deleteLoad: publicProcedure
+    .input(z.object({ loadId: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await deleteLaundryLoad(input.loadId, uid);
+      return { success };
+    }),
+
+  updateGarmentStatus: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        userId: z.string().optional(),
+        status: z.enum([
+          "Clean",
+          "Needs Washing",
+          "Scheduled",
+          "Ready for Washing",
+          "Washing",
+          "Washing Completed",
+          "Needs Drying",
+          "Drying",
+          "Drying Completed",
+          "Needs Ironing",
+          "Ready to Wear",
+        ]),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await updateGarmentLaundryStatus(input.garmentId, uid, input.status);
+      return { success };
+    }),
+
+  bulkUpdateGarmentStatus: publicProcedure
+    .input(
+      z.object({
+        garmentIds: z.array(z.string()),
+        userId: z.string().optional(),
+        status: z.enum([
+          "Clean",
+          "Needs Washing",
+          "Scheduled",
+          "Ready for Washing",
+          "Washing",
+          "Washing Completed",
+          "Needs Drying",
+          "Drying",
+          "Drying Completed",
+          "Needs Ironing",
+          "Ready to Wear",
+        ]),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const count = await bulkUpdateGarmentLaundryStatus(input.garmentIds, uid, input.status);
+      return { count };
+    }),
+
+  getReminders: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserLaundryReminders(uid);
+    }),
+
+  dismissReminder: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await dismissLaundryReminder(input.id, uid);
+      return { success };
+    }),
+
+  getPreferences: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserLaundryPreferences(uid);
+    }),
+
+  savePreferences: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        facilityType: z.enum(["personal_machine", "shared_machine", "hand_wash", "external_service"]).default("personal_machine"),
+        preferredWashDays: z.array(z.string()).optional(),
+        ecoMode: z.boolean().default(true),
+        availableCycles: z.array(z.string()).optional(),
+        notificationsEnabled: z.boolean().default(true),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await upsertUserLaundryPreferences({
+        userId: uid,
+        facilityType: input.facilityType,
+        preferredWashDays: input.preferredWashDays ? JSON.stringify(input.preferredWashDays) : undefined,
+        ecoMode: input.ecoMode ? 1 : 0,
+        availableCycles: input.availableCycles ? JSON.stringify(input.availableCycles) : undefined,
+        notificationsEnabled: input.notificationsEnabled ? 1 : 0,
+      });
+    }),
+
+  askAssistant: publicProcedure
+    .input(
+      z.object({
+        prompt: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const careProfiles = await getUserCareProfiles(uid);
+      const careMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+      const loads = await getUserLaundryLoads(uid);
+
+      return await consultAiLaundryAssistant(input.prompt, wardrobe, careMap, loads);
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -1320,6 +1697,7 @@ export const appRouter = router({
   stylist: stylistRouter,
   virtualStyling: virtualStylingRouter,
   clothingCare: clothingCareRouter,
+  laundry: laundryRouter,
 });
 
 export type AppRouter = typeof appRouter;

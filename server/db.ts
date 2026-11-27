@@ -132,6 +132,18 @@ import {
   stainTreatmentRecords,
   StainTreatmentRecord,
   InsertStainTreatmentRecord,
+  laundryLoads,
+  LaundryLoad,
+  InsertLaundryLoad,
+  laundryLoadItems,
+  LaundryLoadItem,
+  InsertLaundryLoadItem,
+  laundryReminders,
+  LaundryReminder,
+  InsertLaundryReminder,
+  laundryPreferences,
+  LaundryPreference,
+  InsertLaundryPreference,
 } from "../drizzle/schema";
 
 const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -255,6 +267,7 @@ export async function addWardrobeItem(item: InsertWardrobeItem): Promise<Wardrob
     formality: item.formality ?? "Casual",
     tone: item.tone ?? "navy",
     condition: item.condition ?? "Good",
+    laundryStatus: item.laundryStatus ?? "Clean",
     isArchived: item.isArchived ?? 0,
     wearCount: item.wearCount ?? 0,
     lastWornAt: item.lastWornAt ?? null,
@@ -1554,5 +1567,560 @@ export async function getClothingCareDashboardOverview(userId: string) {
     totalNeedingWash,
   };
 }
+
+// -------------------------------------------------------------
+// STAGE 09 — SMART LAUNDRY PLANNER & AUTOMATED LAUNDRY PERSISTENCE
+// -------------------------------------------------------------
+const LOCAL_LAUNDRY_LOADS_FILE = path.join(LOCAL_DATA_DIR, "laundry_loads.json");
+const LOCAL_LAUNDRY_ITEMS_FILE = path.join(LOCAL_DATA_DIR, "laundry_load_items.json");
+const LOCAL_LAUNDRY_REMINDERS_FILE = path.join(LOCAL_DATA_DIR, "laundry_reminders.json");
+const LOCAL_LAUNDRY_PREFERENCES_FILE = path.join(LOCAL_DATA_DIR, "laundry_preferences.json");
+
+function readLocalLaundryLoads(): LaundryLoad[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_LAUNDRY_LOADS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_LAUNDRY_LOADS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalLaundryLoads(items: LaundryLoad[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_LAUNDRY_LOADS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalLaundryItems(): LaundryLoadItem[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_LAUNDRY_ITEMS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_LAUNDRY_ITEMS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalLaundryItems(items: LaundryLoadItem[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_LAUNDRY_ITEMS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalLaundryReminders(): LaundryReminder[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_LAUNDRY_REMINDERS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_LAUNDRY_REMINDERS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalLaundryReminders(items: LaundryReminder[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_LAUNDRY_REMINDERS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalLaundryPreferences(): LaundryPreference[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_LAUNDRY_PREFERENCES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_LAUNDRY_PREFERENCES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalLaundryPreferences(items: LaundryPreference[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_LAUNDRY_PREFERENCES_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export type InsertLaundryLoadInput = Omit<InsertLaundryLoad, "id"> & { id?: string };
+export type InsertLaundryLoadItemInput = Omit<InsertLaundryLoadItem, "id" | "loadId"> & { id?: string; loadId?: string };
+export type InsertLaundryReminderInput = Omit<InsertLaundryReminder, "id"> & { id?: string };
+export type InsertLaundryPreferenceInput = Omit<InsertLaundryPreference, "id"> & { id?: string };
+
+export type LaundryLoadWithItems = LaundryLoad & {
+  items: LaundryLoadItem[];
+};
+
+export async function createLaundryLoad(
+  load: InsertLaundryLoadInput,
+  items: InsertLaundryLoadItemInput[]
+): Promise<LaundryLoadWithItems> {
+  const db = await getDb();
+  const now = new Date();
+  const loadId = load.id || `load-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+
+  const fullLoad: LaundryLoad = {
+    id: loadId,
+    userId: load.userId,
+    title: load.title,
+    loadType: load.loadType,
+    status: load.status || "Planned",
+    washingMethod: load.washingMethod,
+    temperature: load.temperature,
+    recommendedCycle: load.recommendedCycle || "Normal / Daily",
+    spinSpeed: load.spinSpeed || "800 RPM",
+    detergentRecommendation: load.detergentRecommendation ?? null,
+    fabricSoftener: load.fabricSoftener || "Safe to use",
+    bleaching: load.bleaching || "Do not bleach",
+    dryingMethod: load.dryingMethod || "Air dry",
+    specialPrecautions: load.specialPrecautions ?? null,
+    explanation: load.explanation ?? null,
+    scheduledDate: load.scheduledDate ?? null,
+    scheduledTime: load.scheduledTime ?? null,
+    laundryFacility: load.laundryFacility || "personal_machine",
+    notes: load.notes ?? null,
+    startedAt: load.startedAt ? new Date(load.startedAt) : null,
+    completedAt: load.completedAt ? new Date(load.completedAt) : null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const fullItems: LaundryLoadItem[] = items.map(item => ({
+    id: item.id || `item-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    loadId,
+    garmentId: item.garmentId,
+    userId: item.userId,
+    garmentName: item.garmentName ?? null,
+    garmentCategory: item.garmentCategory ?? null,
+    fabric: item.fabric ?? null,
+    primaryColor: item.primaryColor ?? null,
+    imageUrl: item.imageUrl ?? null,
+    itemStatus: item.itemStatus || "Planned",
+    createdAt: now,
+  }));
+
+  if (db) {
+    try {
+      await db.insert(laundryLoads).values(fullLoad);
+      if (fullItems.length > 0) {
+        await db.insert(laundryLoadItems).values(fullItems);
+      }
+    } catch (err) {
+      console.warn("[Database] MySQL laundry load save failed:", err);
+    }
+  }
+
+  // Local fallback save
+  const allLoads = readLocalLaundryLoads();
+  allLoads.unshift(fullLoad);
+  writeLocalLaundryLoads(allLoads);
+
+  const allItems = readLocalLaundryItems();
+  allItems.unshift(...fullItems);
+  writeLocalLaundryItems(allItems);
+
+  // Update included garments' laundry status to Scheduled
+  for (const item of fullItems) {
+    await updateGarmentLaundryStatus(item.garmentId, item.userId, "Scheduled");
+  }
+
+  return {
+    ...fullLoad,
+    items: fullItems,
+  };
+}
+
+export async function getUserLaundryLoads(userId: string): Promise<LaundryLoadWithItems[]> {
+  const db = await getDb();
+  let loadsList: LaundryLoad[] = [];
+  let itemsList: LaundryLoadItem[] = [];
+
+  if (db) {
+    try {
+      loadsList = await db
+        .select()
+        .from(laundryLoads)
+        .where(eq(laundryLoads.userId, userId))
+        .orderBy(desc(laundryLoads.createdAt));
+      itemsList = await db
+        .select()
+        .from(laundryLoadItems)
+        .where(eq(laundryLoadItems.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL loads query failed, using local:", err);
+    }
+  }
+
+  if (loadsList.length === 0) {
+    loadsList = readLocalLaundryLoads().filter(l => l.userId === userId);
+    itemsList = readLocalLaundryItems().filter(i => i.userId === userId);
+  }
+
+  const itemsMap = new Map<string, LaundryLoadItem[]>();
+  for (const item of itemsList) {
+    const arr = itemsMap.get(item.loadId) || [];
+    arr.push(item);
+    itemsMap.set(item.loadId, arr);
+  }
+
+  return loadsList.map(load => ({
+    ...load,
+    items: itemsMap.get(load.id) || [],
+  }));
+}
+
+export async function getLaundryLoad(loadId: string, userId: string): Promise<LaundryLoadWithItems | undefined> {
+  const all = await getUserLaundryLoads(userId);
+  return all.find(l => l.id === loadId);
+}
+
+export async function updateLaundryLoadStatus(
+  loadId: string,
+  userId: string,
+  newStatus: string
+): Promise<LaundryLoadWithItems | undefined> {
+  const db = await getDb();
+  const now = new Date();
+
+  const patch: Partial<LaundryLoad> = {
+    status: newStatus,
+    updatedAt: now,
+  };
+
+  if (newStatus === "Washing" && !patch.startedAt) {
+    patch.startedAt = now;
+  }
+  if (newStatus === "Completed" || newStatus === "Washing Completed") {
+    patch.completedAt = now;
+  }
+
+  if (db) {
+    try {
+      await db
+        .update(laundryLoads)
+        .set(patch)
+        .where(and(eq(laundryLoads.id, loadId), eq(laundryLoads.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL update laundry load failed:", err);
+    }
+  }
+
+  const allLoads = readLocalLaundryLoads();
+  const targetLoad = allLoads.find(l => l.id === loadId && l.userId === userId);
+  if (targetLoad) {
+    Object.assign(targetLoad, patch);
+    writeLocalLaundryLoads(allLoads);
+  }
+
+  // Retrieve load items
+  const allItems = readLocalLaundryItems();
+  const loadItems = allItems.filter(i => i.loadId === loadId && i.userId === userId);
+
+  // Map load status to garment laundry status
+  let garmentStatus = "Scheduled";
+  if (newStatus === "Ready") garmentStatus = "Ready for Washing";
+  else if (newStatus === "Washing") garmentStatus = "Washing";
+  else if (newStatus === "Washing Completed") garmentStatus = "Washing Completed";
+  else if (newStatus === "Needs Drying") garmentStatus = "Needs Drying";
+  else if (newStatus === "Drying") garmentStatus = "Drying";
+  else if (newStatus === "Drying Completed") garmentStatus = "Drying Completed";
+  else if (newStatus === "Needs Ironing") garmentStatus = "Needs Ironing";
+  else if (newStatus === "Completed") garmentStatus = "Clean";
+
+  for (const item of loadItems) {
+    await updateGarmentLaundryStatus(item.garmentId, userId, garmentStatus);
+
+    // If washing completed or completed, log Stage 08 maintenance record & reset wear count
+    if (newStatus === "Washing Completed" || newStatus === "Completed") {
+      await logGarmentMaintenance({
+        garmentId: item.garmentId,
+        userId,
+        actionType: "wash",
+        previousCondition: "Needs Washing",
+        newCondition: "Clean",
+        notes: `Washed in load "${targetLoad?.title || loadId}" at ${targetLoad?.temperature || "30°C"}`,
+      });
+
+      // Reset wear count on wardrobe item
+      await updateWardrobeItem(item.garmentId, userId, {
+        wearCount: 0,
+        condition: "Good",
+      });
+    }
+  }
+
+  return await getLaundryLoad(loadId, userId);
+}
+
+export async function deleteLaundryLoad(loadId: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db.delete(laundryLoadItems).where(and(eq(laundryLoadItems.loadId, loadId), eq(laundryLoadItems.userId, userId)));
+      await db.delete(laundryLoads).where(and(eq(laundryLoads.id, loadId), eq(laundryLoads.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL delete load failed:", err);
+    }
+  }
+
+  const allItems = readLocalLaundryItems();
+  const loadItems = allItems.filter(i => i.loadId === loadId && i.userId === userId);
+  const remItems = allItems.filter(i => !(i.loadId === loadId && i.userId === userId));
+  writeLocalLaundryItems(remItems);
+
+  const allLoads = readLocalLaundryLoads();
+  const remLoads = allLoads.filter(l => !(l.id === loadId && l.userId === userId));
+  writeLocalLaundryLoads(remLoads);
+
+  // Reset garment laundryStatus to Needs Washing
+  for (const item of loadItems) {
+    await updateGarmentLaundryStatus(item.garmentId, userId, "Needs Washing");
+  }
+
+  return true;
+}
+
+export async function updateGarmentLaundryStatus(
+  garmentId: string,
+  userId: string,
+  laundryStatus: string
+): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(wardrobeItems)
+        .set({ laundryStatus, updatedAt: new Date() })
+        .where(and(eq(wardrobeItems.id, garmentId), eq(wardrobeItems.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL update garment laundryStatus failed:", err);
+    }
+  }
+
+  const wardrobe = readLocalWardrobe();
+  const item = wardrobe.find(w => w.id === garmentId && w.userId === userId);
+  if (item) {
+    item.laundryStatus = laundryStatus;
+    if (laundryStatus === "Clean" || laundryStatus === "Ready to Wear") {
+      item.condition = "Good";
+    } else if (laundryStatus === "Needs Washing") {
+      item.condition = "Needs Washing";
+    }
+    writeLocalWardrobe(wardrobe);
+  }
+
+  return true;
+}
+
+export async function bulkUpdateGarmentLaundryStatus(
+  garmentIds: string[],
+  userId: string,
+  laundryStatus: string
+): Promise<number> {
+  let count = 0;
+  for (const id of garmentIds) {
+    await updateGarmentLaundryStatus(id, userId, laundryStatus);
+    count++;
+  }
+  return count;
+}
+
+export async function getUserLaundryReminders(userId: string): Promise<LaundryReminder[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(laundryReminders)
+        .where(and(eq(laundryReminders.userId, userId), eq(laundryReminders.isDismissed, 0)))
+        .orderBy(desc(laundryReminders.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL reminders query failed:", err);
+    }
+  }
+  return readLocalLaundryReminders().filter(r => r.userId === userId && !r.isDismissed);
+}
+
+export async function createLaundryReminder(
+  reminder: InsertLaundryReminderInput
+): Promise<LaundryReminder> {
+  const db = await getDb();
+  const now = new Date();
+  const full: LaundryReminder = {
+    id: reminder.id || `rem-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    userId: reminder.userId,
+    loadId: reminder.loadId ?? null,
+    title: reminder.title,
+    message: reminder.message,
+    type: reminder.type || "scheduled",
+    isRead: reminder.isRead || 0,
+    isDismissed: reminder.isDismissed || 0,
+    dueAt: reminder.dueAt ? new Date(reminder.dueAt) : null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(laundryReminders).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL reminder insert failed:", err);
+    }
+  }
+
+  const all = readLocalLaundryReminders();
+  all.unshift(full);
+  writeLocalLaundryReminders(all);
+  return full;
+}
+
+export async function dismissLaundryReminder(reminderId: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(laundryReminders)
+        .set({ isDismissed: 1 })
+        .where(and(eq(laundryReminders.id, reminderId), eq(laundryReminders.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL dismiss reminder failed:", err);
+    }
+  }
+
+  const all = readLocalLaundryReminders();
+  const target = all.find(r => r.id === reminderId && r.userId === userId);
+  if (target) {
+    target.isDismissed = 1;
+    writeLocalLaundryReminders(all);
+  }
+  return true;
+}
+
+export async function getUserLaundryPreferences(userId: string): Promise<LaundryPreference> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const results = await db
+        .select()
+        .from(laundryPreferences)
+        .where(eq(laundryPreferences.userId, userId))
+        .limit(1);
+      if (results.length > 0) return results[0];
+    } catch (err) {
+      console.warn("[Database] MySQL preferences query failed:", err);
+    }
+  }
+
+  const all = readLocalLaundryPreferences();
+  const existing = all.find(p => p.userId === userId);
+  if (existing) return existing;
+
+  // Default preferences
+  return {
+    id: `pref-${userId}`,
+    userId,
+    facilityType: "personal_machine",
+    preferredWashDays: JSON.stringify(["Saturday", "Sunday"]),
+    ecoMode: 1,
+    availableCycles: JSON.stringify(["Cottons Normal", "Delicates", "Quick 30", "Synthetics"]),
+    notificationsEnabled: 1,
+    updatedAt: new Date(),
+  };
+}
+
+export async function upsertUserLaundryPreferences(
+  prefs: InsertLaundryPreferenceInput
+): Promise<LaundryPreference> {
+  const db = await getDb();
+  const now = new Date();
+  const full: LaundryPreference = {
+    id: prefs.id || `pref-${prefs.userId}`,
+    userId: prefs.userId,
+    facilityType: prefs.facilityType || "personal_machine",
+    preferredWashDays: prefs.preferredWashDays ?? JSON.stringify(["Saturday", "Sunday"]),
+    ecoMode: prefs.ecoMode !== undefined ? Number(prefs.ecoMode) : 1,
+    availableCycles: prefs.availableCycles ?? JSON.stringify(["Cottons Normal", "Delicates", "Quick 30"]),
+    notificationsEnabled: prefs.notificationsEnabled !== undefined ? Number(prefs.notificationsEnabled) : 1,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(laundryPreferences)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL upsert preferences failed:", err);
+    }
+  }
+
+  const all = readLocalLaundryPreferences();
+  const idx = all.findIndex(p => p.userId === prefs.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.push(full);
+  writeLocalLaundryPreferences(all);
+  return full;
+}
+
+export async function getSmartLaundryDashboardOverview(userId: string) {
+  const wardrobe = await getUserWardrobe(userId, false);
+  const careProfiles = await getUserCareProfiles(userId);
+  const careMap = new Map(careProfiles.map(p => [p.garmentId, p]));
+  const loads = await getUserLaundryLoads(userId);
+  const reminders = await getUserLaundryReminders(userId);
+
+  let totalNeedingWash = 0;
+  let totalReadyForWash = 0;
+  let totalDelicate = 0;
+  let totalHandWash = 0;
+  let totalDryCleanOnly = 0;
+
+  for (const item of wardrobe) {
+    const care = careMap.get(item.id);
+    const fabric = (care?.fabric || item.fabric || "").toLowerCase();
+    const method = (care?.washingMethod || "").toLowerCase();
+    const status = (item.laundryStatus || "").toLowerCase();
+    const cond = (item.condition || "").toLowerCase();
+
+    if (
+      status === "needs washing" ||
+      cond.includes("washing") ||
+      (item.wearCount ?? 0) >= 3
+    ) {
+      totalNeedingWash++;
+    }
+    if (status === "ready for washing" || status === "scheduled") {
+      totalReadyForWash++;
+    }
+    if (/silk|wool|cashmere|velvet|chiffon|lace/i.test(fabric) || method.includes("delicate")) {
+      totalDelicate++;
+    }
+    if (method.includes("hand wash") || /silk|cashmere/i.test(fabric)) {
+      totalHandWash++;
+    }
+    if (method.includes("dry clean") || /leather|suede/i.test(fabric)) {
+      totalDryCleanOnly++;
+    }
+  }
+
+  const activeLoads = loads.filter(l => l.status !== "Completed" && l.status !== "Cancelled");
+  const scheduledLoads = loads.filter(l => l.status === "Planned" || l.status === "Ready");
+  const completedLoads = loads.filter(l => l.status === "Completed");
+
+  return {
+    totalWardrobeGarments: wardrobe.length,
+    totalNeedingWash,
+    totalReadyForWash,
+    totalDelicate,
+    totalHandWash,
+    totalDryCleanOnly,
+    totalScheduledLoads: scheduledLoads.length,
+    totalActiveLoads: activeLoads.length,
+    totalCompletedLoads: completedLoads.length,
+    activeLoads,
+    recentCompletedLoads: completedLoads.slice(0, 5),
+    reminders,
+  };
+}
+
 
 

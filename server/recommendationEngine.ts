@@ -221,8 +221,23 @@ export async function generateCentralRecommendations(
   availableCategories: Record<string, number>;
   insufficientClosetNotice?: string;
 }> {
-  // Filter only active, non-archived items
-  const activeItems = wardrobe.filter(item => !item.isArchived && item.condition !== "Damaged" && item.condition !== "Archived");
+  // Filter only active, non-archived items that are clean and available (exclude items currently in laundry cycle)
+  const activeItems = wardrobe.filter(item => {
+    if (item.isArchived || item.condition === "Damaged" || item.condition === "Archived") return false;
+    const ls = (item.laundryStatus || "").toLowerCase();
+    const isLaundry = [
+      "needs washing",
+      "scheduled",
+      "ready for washing",
+      "washing",
+      "washing completed",
+      "needs drying",
+      "drying",
+      "drying completed",
+      "needs ironing",
+    ].includes(ls);
+    return !isLaundry;
+  });
 
   const tops = activeItems.filter(i => /shirt|top|tee|jacket|blazer|hoodie|sweater|upper wear/i.test(i.category));
   const bottoms = activeItems.filter(i => /pant|trouser|jean|short|skirt|lower wear/i.test(i.category));
@@ -238,13 +253,16 @@ export async function generateCentralRecommendations(
     accessories: accessories.length,
   };
 
-  // If user has insufficient wardrobe
+  // If user has insufficient wardrobe or all items are in laundry
   if (activeItems.length === 0) {
+    const hasItemsInLaundry = wardrobe.some(w => (w.laundryStatus || "").toLowerCase() !== "clean" && (w.laundryStatus || "").toLowerCase() !== "ready to wear" && Boolean(w.laundryStatus));
     return {
       recommendations: [],
-      totalWardrobeItems: 0,
+      totalWardrobeItems: wardrobe.length,
       availableCategories,
-      insufficientClosetNotice: "Your digital wardrobe is currently empty. Upload real clothing pieces to receive personalized outfit combinations.",
+      insufficientClosetNotice: hasItemsInLaundry
+        ? "All suitable garments in your wardrobe are currently in laundry or waiting to be washed. Complete your laundry loads to unlock them for recommendations."
+        : "Your digital wardrobe is currently empty. Upload real clothing pieces to receive personalized outfit combinations.",
     };
   }
 
