@@ -6,8 +6,8 @@
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](file:///LICENSE)
 [![Deployment](https://img.shields.io/badge/Vercel-Production%20Ready-black.svg)](https://threadsense-psi.vercel.app/)
 
-**Live Application:** [https://threadsense-psi.vercel.app/](https://threadsense-psi.vercel.app/)  
-**GitHub Repository:** [https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI](https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI)
+**Live Application:** []()  
+**GitHub Repository:** [https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_-NEW-.git](https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_-NEW-.git)
 
 ---
 
