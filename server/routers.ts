@@ -838,7 +838,27 @@ import {
   getUserLaundryPreferences,
   upsertUserLaundryPreferences,
   getSmartLaundryDashboardOverview,
+  logGarmentUsage,
+  getGarmentUsageLogs,
+  addClothingExpense,
+  getUserClothingExpenses,
+  deleteClothingExpense,
+  recordGarmentDisposal,
+  getUserGarmentDisposals,
+  getUserSustainabilityGoals,
+  upsertUserSustainabilityGoals,
+  updateGarmentLifecycleStatus,
+  updateGarmentPurchasePrice,
 } from "./db";
+import {
+  computeWardrobeUtilization,
+  calculateCostPerWear,
+  computeFinancialOverview,
+  evaluateWardrobeGaps,
+  generateSustainableOutfits,
+  estimateEnvironmentalImpact,
+  consultAiSustainabilityAssistant,
+} from "./sustainabilityEngine";
 import {
   generateSmartLaundryPlan,
   validateManualLoadSelection,
@@ -1678,6 +1698,322 @@ export const laundryRouter = router({
     }),
 });
 
+// -------------------------------------------------------------
+// STAGE 10: SUSTAINABILITY & WARDROBE ANALYTICS ROUTER
+// -------------------------------------------------------------
+export const sustainabilityRouter = router({
+  getOverview: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, true); // Include archived to see all lifecycle history
+      const usageLogs = await getGarmentUsageLogs(uid);
+      const expenses = await getUserClothingExpenses(uid);
+      const disposals = await getUserGarmentDisposals(uid);
+      const goals = await getUserSustainabilityGoals(uid);
+
+      const activeWardrobe = wardrobe.filter(w => !w.isArchived && !["donated", "recycled", "discarded"].includes((w.lifecycleStatus || "").toLowerCase()));
+      const utilization = computeWardrobeUtilization(wardrobe);
+      const financials = computeFinancialOverview(wardrobe, expenses, goals.currency);
+      const environmental = estimateEnvironmentalImpact(wardrobe, usageLogs, disposals);
+      const gaps = evaluateWardrobeGaps(wardrobe);
+      const sustainableOutfits = generateSustainableOutfits(wardrobe);
+
+      return {
+        wardrobeCounts: {
+          totalGarments: wardrobe.length,
+          activeGarments: activeWardrobe.length,
+          frequentlyUsedCount: utilization.frequentlyUsed.length,
+          underutilizedCount: utilization.underutilized.length,
+          needsRepairCount: wardrobe.filter(w => (w.lifecycleStatus || "").toLowerCase() === "needs repair" || (w.condition || "").toLowerCase().includes("repair")).length,
+          storedCount: wardrobe.filter(w => (w.lifecycleStatus || "").toLowerCase() === "stored").length,
+          donatedCount: disposals.filter(d => d.disposalType === "donated").length,
+          recycledCount: disposals.filter(d => d.disposalType === "recycled").length,
+          discardedCount: disposals.filter(d => d.disposalType === "discarded").length,
+        },
+        utilization,
+        financials,
+        environmental,
+        gaps,
+        sustainableOutfits,
+        goals,
+        recentDisposals: disposals.slice(0, 5),
+      };
+    }),
+
+  getUtilization: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, true);
+      return computeWardrobeUtilization(wardrobe);
+    }),
+
+  getCostPerWearList: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        sortBy: z.enum(["highest_cpw", "lowest_cpw", "most_wears", "least_wears", "price"]).default("highest_cpw"),
+      }).optional()
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const goals = await getUserSustainabilityGoals(uid);
+
+      const list = wardrobe.map(item => ({
+        garment: item,
+        analysis: calculateCostPerWear(item, goals.currency),
+      }));
+
+      if (input?.sortBy === "highest_cpw") {
+        return list.sort((a, b) => (b.analysis.costPerWear ?? -1) - (a.analysis.costPerWear ?? -1));
+      }
+      if (input?.sortBy === "lowest_cpw") {
+        return list.sort((a, b) => (a.analysis.costPerWear ?? 999999) - (b.analysis.costPerWear ?? 999999));
+      }
+      if (input?.sortBy === "most_wears") {
+        return list.sort((a, b) => (b.garment.wearCount ?? 0) - (a.garment.wearCount ?? 0));
+      }
+      if (input?.sortBy === "least_wears") {
+        return list.sort((a, b) => (a.garment.wearCount ?? 0) - (b.garment.wearCount ?? 0));
+      }
+      if (input?.sortBy === "price") {
+        return list.sort((a, b) => (b.analysis.purchasePrice ?? 0) - (a.analysis.purchasePrice ?? 0));
+      }
+      return list;
+    }),
+
+  updatePurchasePrice: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        purchasePrice: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await updateGarmentPurchasePrice(input.garmentId, uid, input.purchasePrice);
+      return { success };
+    }),
+
+  logWear: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        wornDate: z.string().optional(),
+        outfitId: z.string().optional(),
+        occasion: z.string().optional(),
+        notes: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await logGarmentUsage({
+        garmentId: input.garmentId,
+        userId: uid,
+        outfitId: input.outfitId,
+        wornDate: input.wornDate || new Date().toISOString().split("T")[0],
+        occasion: input.occasion,
+        notes: input.notes,
+      });
+    }),
+
+  getUsageHistory: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string().optional(),
+        userId: z.string().optional(),
+      }).optional()
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getGarmentUsageLogs(uid, input?.garmentId);
+    }),
+
+  getExpenses: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const expenses = await getUserClothingExpenses(uid);
+      const goals = await getUserSustainabilityGoals(uid);
+
+      return computeFinancialOverview(wardrobe, expenses, goals.currency);
+    }),
+
+  addExpense: publicProcedure
+    .input(
+      z.object({
+        title: z.string(),
+        expenseType: z.enum(["purchase", "repair", "alteration", "dry_clean", "maintenance", "accessory"]),
+        category: z.enum(["Clothing", "Footwear", "Accessories", "Bags", "Maintenance", "Tailoring"]),
+        amount: z.string(),
+        currency: z.string().default("INR"),
+        brand: z.string().optional(),
+        expenseDate: z.string().optional(),
+        garmentId: z.string().optional(),
+        notes: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await addClothingExpense({
+        userId: uid,
+        title: input.title,
+        expenseType: input.expenseType,
+        category: input.category,
+        amount: input.amount,
+        currency: input.currency,
+        brand: input.brand,
+        expenseDate: input.expenseDate || new Date().toISOString().split("T")[0],
+        garmentId: input.garmentId,
+        notes: input.notes,
+      });
+    }),
+
+  deleteExpense: publicProcedure
+    .input(z.object({ id: z.string(), userId: z.string().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await deleteClothingExpense(input.id, uid);
+      return { success };
+    }),
+
+  updateLifecycle: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        lifecycleStatus: z.enum([
+          "Newly Purchased",
+          "Active",
+          "Frequently Used",
+          "Stored",
+          "Needs Maintenance",
+          "Needs Repair",
+          "Donated",
+          "Recycled",
+          "Discarded",
+        ]),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const success = await updateGarmentLifecycleStatus(input.garmentId, uid, input.lifecycleStatus);
+      return { success };
+    }),
+
+  recordDisposal: publicProcedure
+    .input(
+      z.object({
+        garmentId: z.string(),
+        disposalType: z.enum(["donated", "recycled", "discarded"]),
+        destination: z.string().optional(),
+        disposalDate: z.string().optional(),
+        reason: z.string().optional(),
+        notes: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await recordGarmentDisposal({
+        garmentId: input.garmentId,
+        userId: uid,
+        disposalType: input.disposalType,
+        destination: input.destination,
+        disposalDate: input.disposalDate || new Date().toISOString().split("T")[0],
+        reason: input.reason,
+        notes: input.notes,
+      });
+    }),
+
+  getDisposals: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserGarmentDisposals(uid);
+    }),
+
+  getGapAnalysis: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      return evaluateWardrobeGaps(wardrobe);
+    }),
+
+  getSustainableOutfits: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      return generateSustainableOutfits(wardrobe);
+    }),
+
+  getGoals: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserSustainabilityGoals(uid);
+    }),
+
+  saveGoals: publicProcedure
+    .input(
+      z.object({
+        monthlyBudget: z.string().optional(),
+        currency: z.string().default("INR"),
+        targetUtilizationRate: z.number().default(70),
+        noBuyChallengeActive: z.boolean().default(false),
+        noBuyTargetDays: z.number().default(30),
+        noBuyStartDate: z.string().optional(),
+        notes: z.string().optional(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await upsertUserSustainabilityGoals({
+        userId: uid,
+        monthlyBudget: input.monthlyBudget,
+        currency: input.currency,
+        targetUtilizationRate: input.targetUtilizationRate,
+        noBuyChallengeActive: input.noBuyChallengeActive ? 1 : 0,
+        noBuyTargetDays: input.noBuyTargetDays,
+        noBuyStartDate: input.noBuyStartDate,
+        notes: input.notes,
+      });
+    }),
+
+  askAssistant: publicProcedure
+    .input(
+      z.object({
+        prompt: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      const wardrobe = await getUserWardrobe(uid, false);
+      const expenses = await getUserClothingExpenses(uid);
+      const utilization = computeWardrobeUtilization(wardrobe);
+      const goals = await getUserSustainabilityGoals(uid);
+      const financials = computeFinancialOverview(wardrobe, expenses, goals.currency);
+
+      return await consultAiSustainabilityAssistant(
+        input.prompt,
+        wardrobe,
+        expenses,
+        utilization,
+        financials
+      );
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -1698,6 +2034,7 @@ export const appRouter = router({
   virtualStyling: virtualStylingRouter,
   clothingCare: clothingCareRouter,
   laundry: laundryRouter,
+  sustainability: sustainabilityRouter,
 });
 
 export type AppRouter = typeof appRouter;

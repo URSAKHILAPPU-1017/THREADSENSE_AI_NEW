@@ -94,7 +94,7 @@ export async function getUserByOpenId(openId: string) {
 // -------------------------------------------------------------
 import fs from "fs";
 import path from "path";
-import { and, desc } from "drizzle-orm";
+import { and, desc, sql } from "drizzle-orm";
 import {
   InsertWardrobeItem,
   WardrobeItem,
@@ -144,6 +144,18 @@ import {
   laundryPreferences,
   LaundryPreference,
   InsertLaundryPreference,
+  garmentUsageLogs,
+  GarmentUsageLog,
+  InsertGarmentUsageLog,
+  clothingExpenses,
+  ClothingExpense,
+  InsertClothingExpense,
+  garmentDisposals,
+  GarmentDisposal,
+  InsertGarmentDisposal,
+  sustainabilityGoals,
+  SustainabilityGoal,
+  InsertSustainabilityGoal,
 } from "../drizzle/schema";
 
 const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -268,6 +280,8 @@ export async function addWardrobeItem(item: InsertWardrobeItem): Promise<Wardrob
     tone: item.tone ?? "navy",
     condition: item.condition ?? "Good",
     laundryStatus: item.laundryStatus ?? "Clean",
+    lifecycleStatus: item.lifecycleStatus ?? "Active",
+    purchaseDate: item.purchaseDate ? new Date(item.purchaseDate) : null,
     isArchived: item.isArchived ?? 0,
     wearCount: item.wearCount ?? 0,
     lastWornAt: item.lastWornAt ?? null,
@@ -2121,6 +2135,439 @@ export async function getSmartLaundryDashboardOverview(userId: string) {
     reminders,
   };
 }
+
+// -------------------------------------------------------------
+// STAGE 10 — SUSTAINABILITY, WARDROBE ANALYTICS & LIFECYCLE PERSISTENCE
+// -------------------------------------------------------------
+const LOCAL_USAGE_LOGS_FILE = path.join(LOCAL_DATA_DIR, "usage_logs.json");
+const LOCAL_EXPENSES_FILE = path.join(LOCAL_DATA_DIR, "clothing_expenses.json");
+const LOCAL_DISPOSALS_FILE = path.join(LOCAL_DATA_DIR, "garment_disposals.json");
+const LOCAL_SUSTAINABILITY_GOALS_FILE = path.join(LOCAL_DATA_DIR, "sustainability_goals.json");
+
+function readLocalUsageLogs(): GarmentUsageLog[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_USAGE_LOGS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_USAGE_LOGS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalUsageLogs(items: GarmentUsageLog[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_USAGE_LOGS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalExpenses(): ClothingExpense[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_EXPENSES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_EXPENSES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalExpenses(items: ClothingExpense[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_EXPENSES_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalDisposals(): GarmentDisposal[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_DISPOSALS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_DISPOSALS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDisposals(items: GarmentDisposal[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_DISPOSALS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalSustainabilityGoals(): SustainabilityGoal[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_SUSTAINABILITY_GOALS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_SUSTAINABILITY_GOALS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalSustainabilityGoals(items: SustainabilityGoal[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_SUSTAINABILITY_GOALS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export type InsertGarmentUsageLogInput = Omit<InsertGarmentUsageLog, "id"> & { id?: string };
+export type InsertClothingExpenseInput = Omit<InsertClothingExpense, "id"> & { id?: string };
+export type InsertGarmentDisposalInput = Omit<InsertGarmentDisposal, "id"> & { id?: string };
+export type InsertSustainabilityGoalInput = Omit<InsertSustainabilityGoal, "id"> & { id?: string };
+
+export async function logGarmentUsage(log: InsertGarmentUsageLogInput): Promise<GarmentUsageLog> {
+  const db = await getDb();
+  const now = new Date();
+  const fullLog: GarmentUsageLog = {
+    id: log.id || `use-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: log.garmentId,
+    userId: log.userId,
+    outfitId: log.outfitId ?? null,
+    wornDate: log.wornDate || now.toISOString().split("T")[0],
+    occasion: log.occasion ?? null,
+    notes: log.notes ?? null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(garmentUsageLogs).values(fullLog);
+    } catch (err) {
+      console.warn("[Database] MySQL insert usage log failed:", err);
+    }
+  }
+
+  const allLogs = readLocalUsageLogs();
+  allLogs.unshift(fullLog);
+  writeLocalUsageLogs(allLogs);
+
+  // Automatically increment wearCount on wardrobeItem and update lastWornAt
+  const wardrobe = readLocalWardrobe();
+  const item = wardrobe.find(w => w.id === log.garmentId && w.userId === log.userId);
+  if (item) {
+    const updatedWearCount = (item.wearCount ?? 0) + 1;
+    item.wearCount = updatedWearCount;
+    item.lastWornAt = now;
+    if (updatedWearCount >= 3) {
+      item.condition = "Needs Washing";
+      item.laundryStatus = "Needs Washing";
+    }
+    writeLocalWardrobe(wardrobe);
+  }
+
+  if (db) {
+    try {
+      await db
+        .update(wardrobeItems)
+        .set({
+          wearCount: sql`${wardrobeItems.wearCount} + 1`,
+          lastWornAt: now,
+          updatedAt: now,
+        })
+        .where(and(eq(wardrobeItems.id, log.garmentId), eq(wardrobeItems.userId, log.userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL update garment wear count failed:", err);
+    }
+  }
+
+  return fullLog;
+}
+
+export async function getGarmentUsageLogs(
+  userId: string,
+  garmentId?: string
+): Promise<GarmentUsageLog[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      if (garmentId) {
+        return await db
+          .select()
+          .from(garmentUsageLogs)
+          .where(and(eq(garmentUsageLogs.garmentId, garmentId), eq(garmentUsageLogs.userId, userId)))
+          .orderBy(desc(garmentUsageLogs.createdAt));
+      }
+      return await db
+        .select()
+        .from(garmentUsageLogs)
+        .where(eq(garmentUsageLogs.userId, userId))
+        .orderBy(desc(garmentUsageLogs.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL query usage logs failed:", err);
+    }
+  }
+
+  const all = readLocalUsageLogs().filter(l => l.userId === userId);
+  if (garmentId) return all.filter(l => l.garmentId === garmentId);
+  return all;
+}
+
+export async function addClothingExpense(
+  expense: InsertClothingExpenseInput
+): Promise<ClothingExpense> {
+  const db = await getDb();
+  const now = new Date();
+  const full: ClothingExpense = {
+    id: expense.id || `exp-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    userId: expense.userId,
+    garmentId: expense.garmentId ?? null,
+    title: expense.title,
+    expenseType: expense.expenseType,
+    category: expense.category,
+    amount: expense.amount,
+    currency: expense.currency || "INR",
+    brand: expense.brand ?? null,
+    expenseDate: expense.expenseDate || now.toISOString().split("T")[0],
+    notes: expense.notes ?? null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(clothingExpenses).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL insert expense failed:", err);
+    }
+  }
+
+  const all = readLocalExpenses();
+  all.unshift(full);
+  writeLocalExpenses(all);
+
+  // If linked to a garment and is a purchase, update purchasePrice on garment if unset
+  if (expense.garmentId && expense.expenseType === "purchase") {
+    await updateGarmentPurchasePrice(expense.garmentId, expense.userId, expense.amount);
+  }
+
+  return full;
+}
+
+export async function getUserClothingExpenses(userId: string): Promise<ClothingExpense[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(clothingExpenses)
+        .where(eq(clothingExpenses.userId, userId))
+        .orderBy(desc(clothingExpenses.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL query expenses failed:", err);
+    }
+  }
+  return readLocalExpenses().filter(e => e.userId === userId);
+}
+
+export async function deleteClothingExpense(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .delete(clothingExpenses)
+        .where(and(eq(clothingExpenses.id, id), eq(clothingExpenses.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL delete expense failed:", err);
+    }
+  }
+
+  const all = readLocalExpenses().filter(e => !(e.id === id && e.userId === userId));
+  writeLocalExpenses(all);
+  return true;
+}
+
+export async function recordGarmentDisposal(
+  disposal: InsertGarmentDisposalInput
+): Promise<GarmentDisposal> {
+  const db = await getDb();
+  const now = new Date();
+  const full: GarmentDisposal = {
+    id: disposal.id || `disp-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+    garmentId: disposal.garmentId,
+    userId: disposal.userId,
+    disposalType: disposal.disposalType,
+    destination: disposal.destination ?? null,
+    disposalDate: disposal.disposalDate || now.toISOString().split("T")[0],
+    reason: disposal.reason ?? null,
+    notes: disposal.notes ?? null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(garmentDisposals).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL insert disposal failed:", err);
+    }
+  }
+
+  const all = readLocalDisposals();
+  all.unshift(full);
+  writeLocalDisposals(all);
+
+  // Update garment lifecycle status in wardrobe
+  const statusMap: Record<string, string> = {
+    donated: "Donated",
+    recycled: "Recycled",
+    discarded: "Discarded",
+  };
+  const targetStatus = statusMap[disposal.disposalType] || "Donated";
+  await updateGarmentLifecycleStatus(disposal.garmentId, disposal.userId, targetStatus);
+
+  return full;
+}
+
+export async function getUserGarmentDisposals(userId: string): Promise<GarmentDisposal[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(garmentDisposals)
+        .where(eq(garmentDisposals.userId, userId))
+        .orderBy(desc(garmentDisposals.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL query disposals failed:", err);
+    }
+  }
+  return readLocalDisposals().filter(d => d.userId === userId);
+}
+
+export async function updateGarmentLifecycleStatus(
+  garmentId: string,
+  userId: string,
+  lifecycleStatus: string
+): Promise<boolean> {
+  const db = await getDb();
+  const now = new Date();
+  const isDisposed = ["Donated", "Recycled", "Discarded"].includes(lifecycleStatus);
+
+  if (db) {
+    try {
+      await db
+        .update(wardrobeItems)
+        .set({
+          lifecycleStatus,
+          isArchived: isDisposed ? 1 : 0,
+          updatedAt: now,
+        })
+        .where(and(eq(wardrobeItems.id, garmentId), eq(wardrobeItems.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL update garment lifecycle failed:", err);
+    }
+  }
+
+  const wardrobe = readLocalWardrobe();
+  const item = wardrobe.find(w => w.id === garmentId && w.userId === userId);
+  if (item) {
+    item.lifecycleStatus = lifecycleStatus;
+    if (isDisposed) {
+      item.isArchived = 1;
+    }
+    writeLocalWardrobe(wardrobe);
+  }
+
+  return true;
+}
+
+export async function updateGarmentPurchasePrice(
+  garmentId: string,
+  userId: string,
+  purchasePrice: string
+): Promise<boolean> {
+  const db = await getDb();
+  const now = new Date();
+
+  if (db) {
+    try {
+      await db
+        .update(wardrobeItems)
+        .set({ purchasePrice, updatedAt: now })
+        .where(and(eq(wardrobeItems.id, garmentId), eq(wardrobeItems.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL update garment purchase price failed:", err);
+    }
+  }
+
+  const wardrobe = readLocalWardrobe();
+  const item = wardrobe.find(w => w.id === garmentId && w.userId === userId);
+  if (item) {
+    item.purchasePrice = purchasePrice;
+    writeLocalWardrobe(wardrobe);
+  }
+
+  return true;
+}
+
+export async function getUserSustainabilityGoals(userId: string): Promise<SustainabilityGoal> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const results = await db
+        .select()
+        .from(sustainabilityGoals)
+        .where(eq(sustainabilityGoals.userId, userId))
+        .limit(1);
+      if (results.length > 0) return results[0];
+    } catch (err) {
+      console.warn("[Database] MySQL query sustainability goals failed:", err);
+    }
+  }
+
+  const all = readLocalSustainabilityGoals();
+  const existing = all.find(g => g.userId === userId);
+  if (existing) return existing;
+
+  // Defaults
+  return {
+    id: `goal-${userId}`,
+    userId,
+    monthlyBudget: "5000",
+    currency: "INR",
+    targetUtilizationRate: 70,
+    noBuyChallengeActive: 0,
+    noBuyTargetDays: 30,
+    noBuyStartDate: null,
+    notes: null,
+    updatedAt: new Date(),
+  };
+}
+
+export async function upsertUserSustainabilityGoals(
+  goals: InsertSustainabilityGoalInput
+): Promise<SustainabilityGoal> {
+  const db = await getDb();
+  const now = new Date();
+  const full: SustainabilityGoal = {
+    id: goals.id || `goal-${goals.userId}`,
+    userId: goals.userId,
+    monthlyBudget: goals.monthlyBudget ?? "5000",
+    currency: goals.currency || "INR",
+    targetUtilizationRate: goals.targetUtilizationRate ?? 70,
+    noBuyChallengeActive: goals.noBuyChallengeActive ?? 0,
+    noBuyTargetDays: goals.noBuyTargetDays ?? 30,
+    noBuyStartDate: goals.noBuyStartDate ?? null,
+    notes: goals.notes ?? null,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(sustainabilityGoals)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL upsert sustainability goals failed:", err);
+    }
+  }
+
+  const all = readLocalSustainabilityGoals();
+  const idx = all.findIndex(g => g.userId === goals.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.push(full);
+  writeLocalSustainabilityGoals(all);
+  return full;
+}
+
 
 
 

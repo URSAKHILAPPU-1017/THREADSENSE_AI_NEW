@@ -52,6 +52,8 @@ export const wardrobeItems = mysqlTable("wardrobe_items", {
   tone: varchar("tone", { length: 64 }).default("navy"),
   condition: varchar("condition", { length: 64 }).default("Good"),
   laundryStatus: varchar("laundryStatus", { length: 64 }).default("Clean"), // 'Clean', 'Needs Washing', 'Scheduled', 'Ready for Washing', 'Washing', 'Washing Completed', 'Needs Drying', 'Drying', 'Drying Completed', 'Needs Ironing', 'Ready to Wear'
+  lifecycleStatus: varchar("lifecycleStatus", { length: 64 }).default("Active"), // 'Newly Purchased', 'Active', 'Frequently Used', 'Stored', 'Needs Maintenance', 'Needs Repair', 'Donated', 'Recycled', 'Discarded'
+  purchaseDate: timestamp("purchaseDate"),
   isArchived: int("isArchived").default(0),
   wearCount: int("wearCount").default(0),
   lastWornAt: timestamp("lastWornAt"),
@@ -369,4 +371,71 @@ export const laundryPreferences = mysqlTable("laundry_preferences", {
 
 export type LaundryPreference = typeof laundryPreferences.$inferSelect;
 export type InsertLaundryPreference = typeof laundryPreferences.$inferInsert;
+
+// -------------------------------------------------------------
+// STAGE 10 — SUSTAINABILITY, WARDROBE ANALYTICS & LIFECYCLE
+// -------------------------------------------------------------
+export const garmentUsageLogs = mysqlTable("garment_usage_logs", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  outfitId: varchar("outfitId", { length: 64 }),
+  wornDate: varchar("wornDate", { length: 32 }).notNull(), // YYYY-MM-DD
+  occasion: varchar("occasion", { length: 64 }),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type GarmentUsageLog = typeof garmentUsageLogs.$inferSelect;
+export type InsertGarmentUsageLog = typeof garmentUsageLogs.$inferInsert;
+
+export const clothingExpenses = mysqlTable("clothing_expenses", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  garmentId: varchar("garmentId", { length: 64 }), // Optional link to wardrobe item
+  title: varchar("title", { length: 255 }).notNull(),
+  expenseType: varchar("expenseType", { length: 32 }).notNull(), // 'purchase', 'repair', 'alteration', 'dry_clean', 'maintenance', 'accessory'
+  category: varchar("category", { length: 64 }).notNull(), // 'Clothing', 'Footwear', 'Accessories', 'Bags', 'Maintenance', 'Tailoring'
+  amount: varchar("amount", { length: 32 }).notNull(), // Numeric string, e.g. "1500"
+  currency: varchar("currency", { length: 16 }).default("INR").notNull(),
+  brand: varchar("brand", { length: 128 }),
+  expenseDate: varchar("expenseDate", { length: 32 }).notNull(), // YYYY-MM-DD
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type ClothingExpense = typeof clothingExpenses.$inferSelect;
+export type InsertClothingExpense = typeof clothingExpenses.$inferInsert;
+
+export const garmentDisposals = mysqlTable("garment_disposals", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  garmentId: varchar("garmentId", { length: 64 }).notNull(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  disposalType: varchar("disposalType", { length: 32 }).notNull(), // 'donated', 'recycled', 'discarded'
+  destination: varchar("destination", { length: 255 }), // e.g. "Goonj NGO", "H&M Collection", "Textile Center"
+  disposalDate: varchar("disposalDate", { length: 32 }).notNull(), // YYYY-MM-DD
+  reason: text("reason"),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type GarmentDisposal = typeof garmentDisposals.$inferSelect;
+export type InsertGarmentDisposal = typeof garmentDisposals.$inferInsert;
+
+export const sustainabilityGoals = mysqlTable("sustainability_goals", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  monthlyBudget: varchar("monthlyBudget", { length: 32 }),
+  currency: varchar("currency", { length: 16 }).default("INR").notNull(),
+  targetUtilizationRate: int("targetUtilizationRate").default(70).notNull(), // Target % of active garments worn regularly
+  noBuyChallengeActive: int("noBuyChallengeActive").default(0).notNull(), // 1 = active no-buy challenge
+  noBuyTargetDays: int("noBuyTargetDays").default(30).notNull(),
+  noBuyStartDate: varchar("noBuyStartDate", { length: 32 }),
+  notes: text("notes"),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type SustainabilityGoal = typeof sustainabilityGoals.$inferSelect;
+export type InsertSustainabilityGoal = typeof sustainabilityGoals.$inferInsert;
+
 

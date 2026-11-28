@@ -221,9 +221,11 @@ export async function generateCentralRecommendations(
   availableCategories: Record<string, number>;
   insufficientClosetNotice?: string;
 }> {
-  // Filter only active, non-archived items that are clean and available (exclude items currently in laundry cycle)
+  // Filter only active, non-archived items that are clean, available and in active lifecycle (exclude laundry & disposed)
   const activeItems = wardrobe.filter(item => {
     if (item.isArchived || item.condition === "Damaged" || item.condition === "Archived") return false;
+    const lifecycle = (item.lifecycleStatus || "").toLowerCase();
+    if (["donated", "recycled", "discarded", "stored"].includes(lifecycle)) return false;
     const ls = (item.laundryStatus || "").toLowerCase();
     const isLaundry = [
       "needs washing",

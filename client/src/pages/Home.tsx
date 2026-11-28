@@ -60,6 +60,7 @@ import AiFashionStylistSection from "@/components/AiFashionStylistSection";
 import VirtualStylingDashboard from "@/components/VirtualStylingDashboard";
 import ClothingCareDashboard from "@/components/ClothingCareDashboard";
 import SmartLaundryDashboard from "@/components/SmartLaundryDashboard";
+import SustainabilityDashboard from "@/components/SustainabilityDashboard";
 import { trpc } from "@/lib/trpc";
 
 type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
@@ -72,6 +73,7 @@ type View =
   | "threadview"
   | "care"
   | "laundry"
+  | "sustainability"
   | "favorites"
   | "history"
   | "planner"
@@ -415,6 +417,7 @@ const NAV_ITEMS: { id: View; label: string; icon: typeof HomeIcon }[] = [
   { id: "threadview", label: "ThreadView", icon: Eye },
   { id: "care", label: "Clothing Care", icon: Droplets },
   { id: "laundry", label: "Smart Laundry", icon: Sparkles },
+  { id: "sustainability", label: "Sustainability", icon: Leaf },
   { id: "favorites", label: "Favorites", icon: FolderHeart },
   { id: "history", label: "History", icon: History },
   { id: "planner", label: "Weekly planner", icon: CalendarDays },
@@ -1389,6 +1392,14 @@ export default function Home({
           )}
           {view === "laundry" && (
             <SmartLaundryDashboard
+              userName={name}
+              onSelectGarment={(g) => {
+                selectGarment(g);
+              }}
+            />
+          )}
+          {view === "sustainability" && (
+            <SustainabilityDashboard
               userName={name}
               onSelectGarment={(g) => {
                 selectGarment(g);
