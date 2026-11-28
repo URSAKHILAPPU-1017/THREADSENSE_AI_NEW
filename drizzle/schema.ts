@@ -438,4 +438,87 @@ export const sustainabilityGoals = mysqlTable("sustainability_goals", {
 export type SustainabilityGoal = typeof sustainabilityGoals.$inferSelect;
 export type InsertSustainabilityGoal = typeof sustainabilityGoals.$inferInsert;
 
+// -------------------------------------------------------------
+// STAGE 11 — ADVANCED PERSONALIZATION, PRIVACY & NOTIFICATIONS
+// -------------------------------------------------------------
+export const userPreferences = mysqlTable("user_preferences", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  fashionStyles: text("fashionStyles"), // JSON array of preferred styles: Casual, Minimalist, etc.
+  preferredColors: text("preferredColors"), // JSON array of colors
+  avoidedColors: text("avoidedColors"), // JSON array of avoided colors
+  preferredFits: text("preferredFits"), // JSON array: Regular, Slim, Relaxed, etc.
+  preferredOccasions: text("preferredOccasions"), // JSON array
+  clothingCarePreferences: text("clothingCarePreferences"), // JSON: machine/hand wash, preferred days, reminders
+  sustainabilityPreferences: text("sustainabilityPreferences"), // JSON: reduce purchases, reuse, repair
+  currency: varchar("currency", { length: 16 }).default("INR").notNull(),
+  measurementUnit: varchar("measurementUnit", { length: 16 }).default("metric").notNull(),
+  timezone: varchar("timezone", { length: 64 }).default("Asia/Kolkata").notNull(),
+  personalizationEnabled: int("personalizationEnabled").default(1).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserPreference = typeof userPreferences.$inferSelect;
+export type InsertUserPreference = typeof userPreferences.$inferInsert;
+
+export const userPrivacySettings = mysqlTable("user_privacy_settings", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  facePhotoConsent: int("facePhotoConsent").default(0).notNull(),
+  bodyProfileConsent: int("bodyProfileConsent").default(1).notNull(),
+  imageRetentionDays: int("imageRetentionDays").default(90).notNull(),
+  analyticsConsent: int("analyticsConsent").default(1).notNull(),
+  aiProcessingConsent: int("aiProcessingConsent").default(1).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserPrivacySetting = typeof userPrivacySettings.$inferSelect;
+export type InsertUserPrivacySetting = typeof userPrivacySettings.$inferInsert;
+
+export const userOnboardings = mysqlTable("user_onboardings", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull().unique(),
+  isCompleted: int("isCompleted").default(0).notNull(),
+  currentStep: int("currentStep").default(1).notNull(),
+  skippedSteps: text("skippedSteps"), // JSON array of numbers or strings
+  completedAt: timestamp("completedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type UserOnboarding = typeof userOnboardings.$inferSelect;
+export type InsertUserOnboarding = typeof userOnboardings.$inferInsert;
+
+export const userNotifications = mysqlTable("user_notifications", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  category: varchar("category", { length: 64 }).notNull(), // 'laundry', 'wash_completed', 'drying', 'ironing', 'care_maintenance', 'outfit_plan', 'wardrobe_activity', 'personalization_suggestion'
+  title: varchar("title", { length: 255 }).notNull(),
+  message: text("message").notNull(),
+  actionRoute: varchar("actionRoute", { length: 64 }), // e.g. 'laundry', 'care', 'stylelab', 'wardrobe'
+  isRead: int("isRead").default(0).notNull(),
+  isDismissed: int("isDismissed").default(0).notNull(),
+  priority: varchar("priority", { length: 32 }).default("normal").notNull(), // 'low', 'normal', 'high'
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type UserNotification = typeof userNotifications.$inferSelect;
+export type InsertUserNotification = typeof userNotifications.$inferInsert;
+
+export const recommendationFeedbacks = mysqlTable("recommendation_feedbacks", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: varchar("userId", { length: 64 }).notNull(),
+  outfitId: varchar("outfitId", { length: 64 }).notNull(),
+  feedbackType: varchar("feedbackType", { length: 32 }).notNull(), // 'like', 'dislike', 'save', 'not_suitable'
+  styleTag: varchar("styleTag", { length: 64 }),
+  comment: text("comment"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type RecommendationFeedback = typeof recommendationFeedbacks.$inferSelect;
+export type InsertRecommendationFeedback = typeof recommendationFeedbacks.$inferInsert;
+
+
 

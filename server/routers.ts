@@ -680,16 +680,44 @@ export const recommendationRouter = router({
       const colourProfile = await getUserColourProfile(uid);
       const bodyProfile = await getUserBodyProfile(uid);
       const history = await getUserRecommendations(uid);
+      const prefs = await getUserPreferences(uid);
+
+      let effectiveStyles = input.selectedStyles;
+      let effectiveAvoidedColors: string[] = [];
+      let effectivePreferredColors: string[] = [];
+
+      if (prefs && prefs.personalizationEnabled === 1) {
+        try {
+          if (prefs.fashionStyles) {
+            const savedStyles = JSON.parse(prefs.fashionStyles);
+            if (Array.isArray(savedStyles) && savedStyles.length > 0) {
+              effectiveStyles = Array.from(new Set([...effectiveStyles, ...savedStyles]));
+            }
+          }
+          if (prefs.avoidedColors) {
+            const avoided = JSON.parse(prefs.avoidedColors);
+            if (Array.isArray(avoided)) effectiveAvoidedColors = avoided;
+          }
+          if (prefs.preferredColors) {
+            const preferred = JSON.parse(prefs.preferredColors);
+            if (Array.isArray(preferred)) effectivePreferredColors = preferred;
+          }
+        } catch {
+          // ignore parsing error
+        }
+      }
 
       return await generateCentralRecommendations(
         wardrobe,
         {
           occasion: input.occasion,
           weather: input.weather,
-          selectedStyles: input.selectedStyles,
+          selectedStyles: effectiveStyles,
           gender: input.gender,
           colorHarmonyApproach: input.colorHarmonyApproach,
           enableBodyProfileFit: input.enableBodyProfileFit,
+          avoidedColors: effectiveAvoidedColors,
+          preferredColors: effectivePreferredColors,
         },
         colourProfile,
         bodyProfile,
@@ -849,7 +877,33 @@ import {
   upsertUserSustainabilityGoals,
   updateGarmentLifecycleStatus,
   updateGarmentPurchasePrice,
+  getUserPreferences,
+  upsertUserPreferences,
+  resetUserPreferences,
+  getUserPrivacySettings,
+  upsertUserPrivacySettings,
+  getUserOnboarding,
+  upsertUserOnboarding,
+  getUserNotifications,
+  createUserNotification,
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+  dismissNotification,
+  recordRecommendationFeedback,
+  getUserRecommendationFeedbacks,
+  exportAllUserData,
+  deleteOptionalUserData,
 } from "./db";
+import {
+  getPersonalizedDashboardSummary,
+  searchGlobalAcrossApp,
+  syncUserScheduledNotifications,
+  computeUserStyleAffinities,
+  ONBOARDING_STEPS,
+  STANDARD_FASHION_STYLES,
+  STANDARD_FIT_PREFERENCES,
+  STANDARD_OCCASIONS,
+} from "./personalizationEngine";
 import {
   computeWardrobeUtilization,
   calculateCostPerWear,
@@ -2014,6 +2068,261 @@ export const sustainabilityRouter = router({
     }),
 });
 
+// -------------------------------------------------------------
+// STAGE 11 — ADVANCED PERSONALIZATION, NOTIFICATIONS, SEARCH & DASHBOARD
+// -------------------------------------------------------------
+export const personalizationRouter = router({
+  getPreferences: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserPreferences(uid);
+    }),
+
+  savePreferences: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        fashionStyles: z.array(z.string()).optional(),
+        preferredColors: z.array(z.string()).optional(),
+        avoidedColors: z.array(z.string()).optional(),
+        preferredFits: z.array(z.string()).optional(),
+        preferredOccasions: z.array(z.string()).optional(),
+        clothingCarePreferences: z.record(z.string(), z.any()).optional(),
+        sustainabilityPreferences: z.record(z.string(), z.any()).optional(),
+        currency: z.string().default("INR"),
+        measurementUnit: z.string().default("metric"),
+        timezone: z.string().default("Asia/Kolkata"),
+        personalizationEnabled: z.boolean().default(true),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await upsertUserPreferences({
+        userId: uid,
+        fashionStyles: input.fashionStyles ? JSON.stringify(input.fashionStyles) : undefined,
+        preferredColors: input.preferredColors ? JSON.stringify(input.preferredColors) : undefined,
+        avoidedColors: input.avoidedColors ? JSON.stringify(input.avoidedColors) : undefined,
+        preferredFits: input.preferredFits ? JSON.stringify(input.preferredFits) : undefined,
+        preferredOccasions: input.preferredOccasions ? JSON.stringify(input.preferredOccasions) : undefined,
+        clothingCarePreferences: input.clothingCarePreferences ? JSON.stringify(input.clothingCarePreferences) : undefined,
+        sustainabilityPreferences: input.sustainabilityPreferences ? JSON.stringify(input.sustainabilityPreferences) : undefined,
+        currency: input.currency,
+        measurementUnit: input.measurementUnit,
+        timezone: input.timezone,
+        personalizationEnabled: input.personalizationEnabled ? 1 : 0,
+      });
+    }),
+
+  resetPreferences: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await resetUserPreferences(uid);
+    }),
+
+  getPrivacySettings: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserPrivacySettings(uid);
+    }),
+
+  updatePrivacySettings: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        facePhotoConsent: z.boolean(),
+        bodyProfileConsent: z.boolean(),
+        imageRetentionDays: z.number().default(90),
+        analyticsConsent: z.boolean().default(true),
+        aiProcessingConsent: z.boolean().default(true),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await upsertUserPrivacySettings({
+        userId: uid,
+        facePhotoConsent: input.facePhotoConsent ? 1 : 0,
+        bodyProfileConsent: input.bodyProfileConsent ? 1 : 0,
+        imageRetentionDays: input.imageRetentionDays,
+        analyticsConsent: input.analyticsConsent ? 1 : 0,
+        aiProcessingConsent: input.aiProcessingConsent ? 1 : 0,
+      });
+    }),
+
+  getOnboarding: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      const record = await getUserOnboarding(uid);
+      return {
+        onboarding: record,
+        steps: ONBOARDING_STEPS,
+        standardStyles: STANDARD_FASHION_STYLES,
+        standardFits: STANDARD_FIT_PREFERENCES,
+        standardOccasions: STANDARD_OCCASIONS,
+      };
+    }),
+
+  saveOnboardingStep: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        currentStep: z.number(),
+        isCompleted: z.boolean().optional(),
+        skippedSteps: z.array(z.number()).optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await upsertUserOnboarding({
+        userId: uid,
+        currentStep: input.currentStep,
+        isCompleted: input.isCompleted ? 1 : 0,
+        skippedSteps: input.skippedSteps ? JSON.stringify(input.skippedSteps) : undefined,
+      });
+    }),
+
+  completeOnboarding: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await upsertUserOnboarding({
+        userId: uid,
+        currentStep: 10,
+        isCompleted: 1,
+        completedAt: new Date(),
+      });
+    }),
+
+  exportData: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await exportAllUserData(uid);
+    }),
+
+  deleteOptionalData: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await deleteOptionalUserData(uid);
+    }),
+
+  getStyleAffinities: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await computeUserStyleAffinities(uid);
+    }),
+
+  recordFeedback: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        outfitId: z.string(),
+        feedbackType: z.enum(["like", "dislike", "save", "not_suitable"]),
+        styleTag: z.string().optional(),
+        comment: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await recordRecommendationFeedback({
+        userId: uid,
+        outfitId: input.outfitId,
+        feedbackType: input.feedbackType,
+        styleTag: input.styleTag,
+        comment: input.comment,
+      });
+    }),
+
+  getFeedbacks: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserRecommendationFeedbacks(uid);
+    }),
+});
+
+export const notificationsRouter = router({
+  list: publicProcedure
+    .input(
+      z.object({
+        userId: z.string().optional(),
+        category: z.string().optional(),
+        unreadOnly: z.boolean().default(false),
+      }).optional()
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getUserNotifications(uid, input?.category, input?.unreadOnly);
+    }),
+
+  markRead: publicProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await markNotificationAsRead(input.id, uid);
+    }),
+
+  markAllRead: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await markAllNotificationsAsRead(uid);
+    }),
+
+  dismiss: publicProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await dismissNotification(input.id, uid);
+    }),
+
+  sync: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      await syncUserScheduledNotifications(uid);
+      return { success: true };
+    }),
+});
+
+export const searchRouter = router({
+  globalSearch: publicProcedure
+    .input(
+      z.object({
+        query: z.string(),
+        userId: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input.userId || "guest";
+      return await searchGlobalAcrossApp(uid, input.query);
+    }),
+});
+
+export const dashboardRouter = router({
+  summary: publicProcedure
+    .input(z.object({ userId: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const uid = ctx.user ? String(ctx.user.id) : input?.userId || "guest";
+      return await getPersonalizedDashboardSummary(uid);
+    }),
+});
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -2035,6 +2344,10 @@ export const appRouter = router({
   clothingCare: clothingCareRouter,
   laundry: laundryRouter,
   sustainability: sustainabilityRouter,
+  personalization: personalizationRouter,
+  notifications: notificationsRouter,
+  search: searchRouter,
+  dashboard: dashboardRouter,
 });
 
 export type AppRouter = typeof appRouter;

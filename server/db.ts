@@ -156,6 +156,21 @@ import {
   sustainabilityGoals,
   SustainabilityGoal,
   InsertSustainabilityGoal,
+  userPreferences,
+  UserPreference,
+  InsertUserPreference,
+  userPrivacySettings,
+  UserPrivacySetting,
+  InsertUserPrivacySetting,
+  userOnboardings,
+  UserOnboarding,
+  InsertUserOnboarding,
+  userNotifications,
+  UserNotification,
+  InsertUserNotification,
+  recommendationFeedbacks,
+  RecommendationFeedback,
+  InsertRecommendationFeedback,
 } from "../drizzle/schema";
 
 const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -1693,7 +1708,7 @@ export async function createLaundryLoad(
     updatedAt: now,
   };
 
-  const fullItems: LaundryLoadItem[] = items.map(item => ({
+  const fullItems: LaundryLoadItem[] = (items || []).map(item => ({
     id: item.id || `item-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
     loadId,
     garmentId: item.garmentId,
@@ -2567,6 +2582,627 @@ export async function upsertUserSustainabilityGoals(
   writeLocalSustainabilityGoals(all);
   return full;
 }
+
+// -------------------------------------------------------------
+// STAGE 11 — ADVANCED PERSONALIZATION, PRIVACY & NOTIFICATIONS PERSISTENCE
+// -------------------------------------------------------------
+const LOCAL_USER_PREFERENCES_FILE = path.join(LOCAL_DATA_DIR, "user_preferences.json");
+const LOCAL_PRIVACY_SETTINGS_FILE = path.join(LOCAL_DATA_DIR, "privacy_settings.json");
+const LOCAL_ONBOARDING_FILE = path.join(LOCAL_DATA_DIR, "user_onboarding.json");
+const LOCAL_NOTIFICATIONS_FILE = path.join(LOCAL_DATA_DIR, "user_notifications.json");
+const LOCAL_FEEDBACKS_FILE = path.join(LOCAL_DATA_DIR, "recommendation_feedbacks.json");
+
+export type InsertUserPreferenceInput = Omit<InsertUserPreference, "id" | "createdAt" | "updatedAt"> & { id?: string };
+export type InsertUserPrivacySettingInput = Omit<InsertUserPrivacySetting, "id" | "createdAt" | "updatedAt"> & { id?: string };
+export type InsertUserOnboardingInput = Omit<InsertUserOnboarding, "id" | "createdAt" | "updatedAt"> & { id?: string };
+export type InsertUserNotificationInput = Omit<InsertUserNotification, "id" | "createdAt"> & { id?: string };
+export type InsertRecommendationFeedbackInput = Omit<InsertRecommendationFeedback, "id" | "createdAt"> & { id?: string };
+
+function readLocalUserPreferences(): UserPreference[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_USER_PREFERENCES_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_USER_PREFERENCES_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalUserPreferences(items: UserPreference[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_USER_PREFERENCES_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalPrivacySettings(): UserPrivacySetting[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_PRIVACY_SETTINGS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_PRIVACY_SETTINGS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalPrivacySettings(items: UserPrivacySetting[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_PRIVACY_SETTINGS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalOnboardings(): UserOnboarding[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_ONBOARDING_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_ONBOARDING_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalOnboardings(items: UserOnboarding[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_ONBOARDING_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalNotifications(): UserNotification[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_NOTIFICATIONS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_NOTIFICATIONS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalNotifications(items: UserNotification[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_NOTIFICATIONS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+function readLocalFeedbacks(): RecommendationFeedback[] {
+  ensureDataDir();
+  if (!fs.existsSync(LOCAL_FEEDBACKS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_FEEDBACKS_FILE, "utf-8"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalFeedbacks(items: RecommendationFeedback[]): void {
+  ensureDataDir();
+  fs.writeFileSync(LOCAL_FEEDBACKS_FILE, JSON.stringify(items, null, 2), "utf-8");
+}
+
+export function getDefaultUserPreferences(userId: string): UserPreference {
+  const now = new Date();
+  return {
+    id: `pref-${userId}`,
+    userId,
+    fashionStyles: JSON.stringify(["Casual", "Smart casual"]),
+    preferredColors: JSON.stringify(["Navy", "White", "Black", "Olive"]),
+    avoidedColors: JSON.stringify([]),
+    preferredFits: JSON.stringify(["Regular", "Relaxed"]),
+    preferredOccasions: JSON.stringify(["Daily wear", "Office", "Casual"]),
+    clothingCarePreferences: JSON.stringify({
+      machineWash: true,
+      handWashDelicates: true,
+      dryCleaning: false,
+      preferredDays: ["Sunday", "Wednesday"],
+      reminders: true,
+    }),
+    sustainabilityPreferences: JSON.stringify({
+      reducePurchases: true,
+      reuseClothing: true,
+      repairClothing: true,
+      trackExpenses: true,
+      targetUtilization: 70,
+    }),
+    currency: "INR",
+    measurementUnit: "metric",
+    timezone: "Asia/Kolkata",
+    personalizationEnabled: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function getUserPreferences(userId: string): Promise<UserPreference> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const res = await db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).limit(1);
+      if (res.length > 0) return res[0];
+    } catch (err) {
+      console.warn("[Database] MySQL get preferences failed:", err);
+    }
+  }
+
+  const all = readLocalUserPreferences();
+  const existing = all.find(p => p.userId === userId);
+  if (existing) return existing;
+
+  return getDefaultUserPreferences(userId);
+}
+
+export async function upsertUserPreferences(input: InsertUserPreferenceInput): Promise<UserPreference> {
+  const db = await getDb();
+  const now = new Date();
+  const full: UserPreference = {
+    id: input.id || `pref-${input.userId}`,
+    userId: input.userId,
+    fashionStyles: input.fashionStyles ?? JSON.stringify(["Casual", "Smart casual"]),
+    preferredColors: input.preferredColors ?? JSON.stringify([]),
+    avoidedColors: input.avoidedColors ?? JSON.stringify([]),
+    preferredFits: input.preferredFits ?? JSON.stringify(["Regular"]),
+    preferredOccasions: input.preferredOccasions ?? JSON.stringify(["Daily wear"]),
+    clothingCarePreferences: input.clothingCarePreferences ?? null,
+    sustainabilityPreferences: input.sustainabilityPreferences ?? null,
+    currency: input.currency || "INR",
+    measurementUnit: input.measurementUnit || "metric",
+    timezone: input.timezone || "Asia/Kolkata",
+    personalizationEnabled: input.personalizationEnabled ?? 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(userPreferences)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL upsert preferences failed:", err);
+    }
+  }
+
+  const all = readLocalUserPreferences();
+  const idx = all.findIndex(p => p.userId === input.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.push(full);
+  writeLocalUserPreferences(all);
+
+  return full;
+}
+
+export async function resetUserPreferences(userId: string): Promise<UserPreference> {
+  const defaults = getDefaultUserPreferences(userId);
+  return await upsertUserPreferences(defaults);
+}
+
+export async function getUserPrivacySettings(userId: string): Promise<UserPrivacySetting> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const res = await db.select().from(userPrivacySettings).where(eq(userPrivacySettings.userId, userId)).limit(1);
+      if (res.length > 0) return res[0];
+    } catch (err) {
+      console.warn("[Database] MySQL get privacy settings failed:", err);
+    }
+  }
+
+  const all = readLocalPrivacySettings();
+  const existing = all.find(s => s.userId === userId);
+  if (existing) return existing;
+
+  const now = new Date();
+  return {
+    id: `priv-${userId}`,
+    userId,
+    facePhotoConsent: 0,
+    bodyProfileConsent: 1,
+    imageRetentionDays: 90,
+    analyticsConsent: 1,
+    aiProcessingConsent: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function upsertUserPrivacySettings(input: InsertUserPrivacySettingInput): Promise<UserPrivacySetting> {
+  const db = await getDb();
+  const now = new Date();
+  const full: UserPrivacySetting = {
+    id: input.id || `priv-${input.userId}`,
+    userId: input.userId,
+    facePhotoConsent: input.facePhotoConsent ?? 0,
+    bodyProfileConsent: input.bodyProfileConsent ?? 1,
+    imageRetentionDays: input.imageRetentionDays ?? 90,
+    analyticsConsent: input.analyticsConsent ?? 1,
+    aiProcessingConsent: input.aiProcessingConsent ?? 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(userPrivacySettings)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL upsert privacy settings failed:", err);
+    }
+  }
+
+  const all = readLocalPrivacySettings();
+  const idx = all.findIndex(s => s.userId === input.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.push(full);
+  writeLocalPrivacySettings(all);
+
+  return full;
+}
+
+export async function getUserOnboarding(userId: string): Promise<UserOnboarding> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const res = await db.select().from(userOnboardings).where(eq(userOnboardings.userId, userId)).limit(1);
+      if (res.length > 0) return res[0];
+    } catch (err) {
+      console.warn("[Database] MySQL get onboarding failed:", err);
+    }
+  }
+
+  const all = readLocalOnboardings();
+  const existing = all.find(o => o.userId === userId);
+  if (existing) return existing;
+
+  const now = new Date();
+  return {
+    id: `onb-${userId}`,
+    userId,
+    isCompleted: 0,
+    currentStep: 1,
+    skippedSteps: JSON.stringify([]),
+    completedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function upsertUserOnboarding(input: InsertUserOnboardingInput): Promise<UserOnboarding> {
+  const db = await getDb();
+  const now = new Date();
+  const full: UserOnboarding = {
+    id: input.id || `onb-${input.userId}`,
+    userId: input.userId,
+    isCompleted: input.isCompleted ?? 0,
+    currentStep: input.currentStep ?? 1,
+    skippedSteps: input.skippedSteps ?? JSON.stringify([]),
+    completedAt: input.completedAt ?? (input.isCompleted ? now : null),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (db) {
+    try {
+      await db
+        .insert(userOnboardings)
+        .values(full)
+        .onDuplicateKeyUpdate({
+          set: {
+            ...full,
+            updatedAt: now,
+          },
+        });
+    } catch (err) {
+      console.warn("[Database] MySQL upsert onboarding failed:", err);
+    }
+  }
+
+  const all = readLocalOnboardings();
+  const idx = all.findIndex(o => o.userId === input.userId);
+  if (idx >= 0) all[idx] = full;
+  else all.push(full);
+  writeLocalOnboardings(all);
+
+  return full;
+}
+
+export async function getUserNotifications(
+  userId: string,
+  category?: string,
+  unreadOnly?: boolean
+): Promise<UserNotification[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      const conditions = [eq(userNotifications.userId, userId), eq(userNotifications.isDismissed, 0)];
+      if (category && category !== "all") conditions.push(eq(userNotifications.category, category));
+      if (unreadOnly) conditions.push(eq(userNotifications.isRead, 0));
+
+      return await db
+        .select()
+        .from(userNotifications)
+        .where(and(...conditions))
+        .orderBy(desc(userNotifications.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL get notifications failed:", err);
+    }
+  }
+
+  let list = readLocalNotifications().filter(n => n.userId === userId && n.isDismissed === 0);
+  if (category && category !== "all") list = list.filter(n => n.category === category);
+  if (unreadOnly) list = list.filter(n => n.isRead === 0);
+  return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export async function createUserNotification(input: InsertUserNotificationInput): Promise<UserNotification> {
+  const db = await getDb();
+  const now = new Date();
+  const full: UserNotification = {
+    id: input.id || `notif-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    userId: input.userId,
+    category: input.category,
+    title: input.title,
+    message: input.message,
+    actionRoute: input.actionRoute ?? null,
+    isRead: input.isRead ?? 0,
+    isDismissed: input.isDismissed ?? 0,
+    priority: input.priority || "normal",
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(userNotifications).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL create notification failed:", err);
+    }
+  }
+
+  const all = readLocalNotifications();
+  all.unshift(full);
+  writeLocalNotifications(all);
+
+  return full;
+}
+
+export async function markNotificationAsRead(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(userNotifications)
+        .set({ isRead: 1 })
+        .where(and(eq(userNotifications.id, id), eq(userNotifications.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL mark notification read failed:", err);
+    }
+  }
+
+  const all = readLocalNotifications();
+  const n = all.find(item => item.id === id && item.userId === userId);
+  if (n) {
+    n.isRead = 1;
+    writeLocalNotifications(all);
+  }
+  return true;
+}
+
+export async function markAllNotificationsAsRead(userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(userNotifications)
+        .set({ isRead: 1 })
+        .where(eq(userNotifications.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL mark all notifications read failed:", err);
+    }
+  }
+
+  const all = readLocalNotifications();
+  all.forEach(item => {
+    if (item.userId === userId) item.isRead = 1;
+  });
+  writeLocalNotifications(all);
+  return true;
+}
+
+export async function dismissNotification(id: string, userId: string): Promise<boolean> {
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(userNotifications)
+        .set({ isDismissed: 1 })
+        .where(and(eq(userNotifications.id, id), eq(userNotifications.userId, userId)));
+    } catch (err) {
+      console.warn("[Database] MySQL dismiss notification failed:", err);
+    }
+  }
+
+  const all = readLocalNotifications();
+  const n = all.find(item => item.id === id && item.userId === userId);
+  if (n) {
+    n.isDismissed = 1;
+    writeLocalNotifications(all);
+  }
+  return true;
+}
+
+export async function recordRecommendationFeedback(input: InsertRecommendationFeedbackInput): Promise<RecommendationFeedback> {
+  const db = await getDb();
+  const now = new Date();
+  const full: RecommendationFeedback = {
+    id: input.id || `fb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    userId: input.userId,
+    outfitId: input.outfitId,
+    feedbackType: input.feedbackType,
+    styleTag: input.styleTag ?? null,
+    comment: input.comment ?? null,
+    createdAt: now,
+  };
+
+  if (db) {
+    try {
+      await db.insert(recommendationFeedbacks).values(full);
+    } catch (err) {
+      console.warn("[Database] MySQL record feedback failed:", err);
+    }
+  }
+
+  const all = readLocalFeedbacks();
+  all.unshift(full);
+  writeLocalFeedbacks(all);
+
+  // Also sync feedback to outfitRecommendations table if outfit exists
+  await updateRecommendationFeedback(input.outfitId, input.userId, input.feedbackType, input.comment ?? undefined);
+
+  return full;
+}
+
+export async function getUserRecommendationFeedbacks(userId: string): Promise<RecommendationFeedback[]> {
+  const db = await getDb();
+  if (db) {
+    try {
+      return await db
+        .select()
+        .from(recommendationFeedbacks)
+        .where(eq(recommendationFeedbacks.userId, userId))
+        .orderBy(desc(recommendationFeedbacks.createdAt));
+    } catch (err) {
+      console.warn("[Database] MySQL get feedbacks failed:", err);
+    }
+  }
+
+  return readLocalFeedbacks().filter(f => f.userId === userId);
+}
+
+export async function exportAllUserData(userId: string) {
+  const wardrobe = await getUserWardrobe(userId, true);
+  const colourProfile = await getUserColourProfile(userId);
+  const bodyProfile = await getUserBodyProfile(userId);
+  const avatar = await getUserAvatarProfile(userId);
+  const recommendations = await getUserRecommendations(userId);
+  const outfitPlansList = await getUserOutfitPlans(userId);
+  const careProfiles = await getUserCareProfiles(userId);
+  const laundryLoadsList = await getUserLaundryLoads(userId);
+  const laundryPrefs = await getUserLaundryPreferences(userId);
+  const usageLogs = await getGarmentUsageLogs(userId);
+  const expenses = await getUserClothingExpenses(userId);
+  const disposals = await getUserGarmentDisposals(userId);
+  const sustainabilityGoalsData = await getUserSustainabilityGoals(userId);
+  const preferences = await getUserPreferences(userId);
+  const privacy = await getUserPrivacySettings(userId);
+  const onboarding = await getUserOnboarding(userId);
+  const notifications = await getUserNotifications(userId, "all", false);
+  const feedbacks = await getUserRecommendationFeedbacks(userId);
+
+  return {
+    exportMetadata: {
+      userId,
+      exportedAt: new Date().toISOString(),
+      platform: "THREADSENSE AI",
+      version: "1.0.0",
+      complianceNote: "Privacy-first personal data export. Contains no third-party shared secrets.",
+    },
+    profile: {
+      preferences,
+      privacySettings: privacy,
+      onboarding,
+      colourProfile: colourProfile ? { ...colourProfile, faceImageUrl: privacy.facePhotoConsent ? colourProfile.faceImageUrl : "[REDACTED_BY_USER_CONSENT]" } : null,
+      bodyProfile: privacy.bodyProfileConsent ? bodyProfile : null,
+      avatarProfile: avatar,
+    },
+    wardrobe: {
+      totalItems: wardrobe.length,
+      items: wardrobe,
+    },
+    styling: {
+      savedRecommendations: recommendations,
+      outfitPlans: outfitPlansList,
+      feedbacks,
+    },
+    clothingCare: {
+      careProfiles,
+      laundryLoads: laundryLoadsList,
+      laundryPreferences: laundryPrefs,
+    },
+    sustainability: {
+      usageLogs,
+      expenses,
+      disposals,
+      sustainabilityGoals: sustainabilityGoalsData,
+    },
+    notifications,
+  };
+}
+
+export async function deleteOptionalUserData(userId: string): Promise<{ deleted: string[]; preserved: string[] }> {
+  const deleted: string[] = [];
+  const preserved: string[] = [
+    "User Account & Credentials",
+    "Wardrobe Items & Garment Metadata",
+    "Essential Purchase & Expense Records",
+    "Recorded Laundry History",
+  ];
+
+  // 1. Delete optional face photo & reset colour profile face image
+  await deleteFaceImage(userId);
+  deleted.push("Optional Face Photo and Facial Biometrics");
+
+  // 2. Clear body profile measurements if present
+  const db = await getDb();
+  if (db) {
+    try {
+      await db
+        .update(userBodyProfiles)
+        .set({
+          measurements: null,
+          proportionNotes: null,
+          isEnabledForRecommendations: 0,
+        })
+        .where(eq(userBodyProfiles.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL clear body measurements failed:", err);
+    }
+  }
+  deleted.push("Optional Body Measurements & Fit Proportions");
+
+  // 3. Clear avatar customizations
+  if (db) {
+    try {
+      await db.delete(userAvatarProfiles).where(eq(userAvatarProfiles.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL delete avatar failed:", err);
+    }
+  }
+  deleted.push("Customized 3D Avatar Profile");
+
+  // 4. Reset personalization preferences to clean defaults
+  await resetUserPreferences(userId);
+  deleted.push("Personal Style Affinities & Avoided Color Overrides (Reset to Defaults)");
+
+  // 5. Clear recommendation feedbacks
+  if (db) {
+    try {
+      await db.delete(recommendationFeedbacks).where(eq(recommendationFeedbacks.userId, userId));
+    } catch (err) {
+      console.warn("[Database] MySQL delete feedbacks failed:", err);
+    }
+  }
+  const allFeedbacks = readLocalFeedbacks().filter(f => f.userId !== userId);
+  writeLocalFeedbacks(allFeedbacks);
+  deleted.push("Past Recommendation Feedback & Style Tuning Weights");
+
+  return { deleted, preserved };
+}
+
 
 
 

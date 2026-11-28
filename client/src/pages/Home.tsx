@@ -42,6 +42,8 @@ import {
   Upload,
   UserRound,
   WandSparkles,
+  Bell,
+  Settings,
   Wind,
   X,
   Zap,
@@ -61,6 +63,11 @@ import VirtualStylingDashboard from "@/components/VirtualStylingDashboard";
 import ClothingCareDashboard from "@/components/ClothingCareDashboard";
 import SmartLaundryDashboard from "@/components/SmartLaundryDashboard";
 import SustainabilityDashboard from "@/components/SustainabilityDashboard";
+import OnboardingModal from "@/components/OnboardingModal";
+import SettingsPrivacyCenter from "@/components/SettingsPrivacyCenter";
+import GlobalSearchDialog from "@/components/GlobalSearchDialog";
+import NotificationCenter from "@/components/NotificationCenter";
+import UnifiedPersonalizedDashboard from "@/components/UnifiedPersonalizedDashboard";
 import { trpc } from "@/lib/trpc";
 
 type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
@@ -77,7 +84,8 @@ type View =
   | "favorites"
   | "history"
   | "planner"
-  | "profile";
+  | "profile"
+  | "settings";
 type Gender = "Male" | "Female" | "Other / Prefer not to say";
 type Garment = {
   id: string;
@@ -421,6 +429,7 @@ const NAV_ITEMS: { id: View; label: string; icon: typeof HomeIcon }[] = [
   { id: "favorites", label: "Favorites", icon: FolderHeart },
   { id: "history", label: "History", icon: History },
   { id: "planner", label: "Weekly planner", icon: CalendarDays },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 function usePersistentState<T>(key: string, initial: T) {
@@ -593,6 +602,11 @@ export default function Home({
     setView(initialView);
   }, [initialView]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const notifsQuery = trpc.notifications.list.useQuery({ unreadOnly: true });
+  const unreadCount = notifsQuery.data?.length || 0;
   const [garments, setGarments] = usePersistentState<Garment[]>(
     "threadsense-garments",
     DEFAULT_GARMENTS
@@ -1256,16 +1270,36 @@ export default function Home({
             </span>
           </div>
           <div className="topbar-actions">
-            <button type="button" className="icon-button" aria-label="Help">
-              <CircleHelp size={17} />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Global Search"
+              title="Global Search (Ctrl+K)"
+              onClick={() => setIsSearchOpen(true)}
+            >
+              <Search size={17} />
+            </button>
+            <button
+              type="button"
+              className="icon-button relative"
+              aria-label="Notifications"
+              title="Notifications & Reminders"
+              onClick={() => setIsNotificationOpen(true)}
+            >
+              {unreadCount > 0 && <span className="notification-dot" />}
+              <Bell size={17} />
             </button>
             <button
               type="button"
               className="icon-button"
-              aria-label="Notifications"
+              aria-label="Settings"
+              title="Settings & Privacy"
+              onClick={() => selectView("settings")}
             >
-              <span className="notification-dot" />
-              <Zap size={17} />
+              <Settings size={17} />
+            </button>
+            <button type="button" className="icon-button" aria-label="Help" onClick={() => setIsOnboardingOpen(true)}>
+              <CircleHelp size={17} />
             </button>
             <div className="topbar-brand">
               <BrandLogo variant="full" size="sm" />
@@ -1284,8 +1318,14 @@ export default function Home({
               <div className="profile-popover">
                 <strong>{name}</strong>
                 <span>{dnaLine}</span>
-                <button type="button" onClick={() => selectView("profile")}>
-                  View profile <ArrowUpRight size={13} />
+                <button type="button" onClick={() => { selectView("settings"); setProfileMenu(false); }}>
+                  Settings & Privacy <ArrowUpRight size={13} />
+                </button>
+                <button type="button" onClick={() => { setIsOnboardingOpen(true); setProfileMenu(false); }}>
+                  Onboarding Wizard <ArrowUpRight size={13} />
+                </button>
+                <button type="button" onClick={() => { selectView("profile"); setProfileMenu(false); }}>
+                  View legacy profile <ArrowUpRight size={13} />
                 </button>
               </div>
             )}
@@ -1293,18 +1333,25 @@ export default function Home({
         </header>
         <div className="main-content">
           {view === "home" && (
-            <HomeView
-              name={name}
-              greeting={greeting}
-              gender={gender}
-              garments={garments}
-              favorites={favorites}
-              history={history}
-              selectedOutfit={selectedOutfit}
-              onView={selectView}
-              onGenerate={generateLooks}
-              onOpen={openOutfit}
-            />
+            <div className="space-y-8">
+              <UnifiedPersonalizedDashboard
+                userId="guest"
+                onNavigate={(route) => selectView(route as View)}
+                onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              />
+              <HomeView
+                name={name}
+                greeting={greeting}
+                gender={gender}
+                garments={garments}
+                favorites={favorites}
+                history={history}
+                selectedOutfit={selectedOutfit}
+                onView={selectView}
+                onGenerate={generateLooks}
+                onOpen={openOutfit}
+              />
+            </div>
           )}
           {view === "wardrobe" && (
             <WardrobeView
@@ -1442,6 +1489,12 @@ export default function Home({
               }}
             />
           )}
+          {view === "settings" && (
+            <SettingsPrivacyCenter
+              userId="guest"
+              onOpenOnboarding={() => setIsOnboardingOpen(true)}
+            />
+          )}
         </div>
         <div className="mobile-bottom-nav">
           {NAV_ITEMS.slice(0, 5).map(item => {
@@ -1459,6 +1512,28 @@ export default function Home({
             );
           })}
         </div>
+        <OnboardingModal
+          isOpen={isOnboardingOpen}
+          onClose={() => setIsOnboardingOpen(false)}
+          onComplete={() => {
+            setIsOnboardingOpen(false);
+            selectView("home");
+          }}
+        />
+        <GlobalSearchDialog
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          onNavigate={(route, itemId) => {
+            selectView(route as View);
+          }}
+        />
+        <NotificationCenter
+          isOpen={isNotificationOpen}
+          onClose={() => setIsNotificationOpen(false)}
+          onNavigate={(route) => {
+            selectView(route as View);
+          }}
+        />
       </main>
     </div>
   );

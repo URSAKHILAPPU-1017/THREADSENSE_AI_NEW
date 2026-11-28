@@ -38,6 +38,8 @@ export type RecommendationContext = {
   gender?: string;
   colorHarmonyApproach?: string; // "Harmonious", "Monochromatic", "High Contrast", "Neutral"
   enableBodyProfileFit?: boolean;
+  avoidedColors?: string[];
+  preferredColors?: string[];
 };
 
 export type GeneratedOutfit = {
@@ -319,6 +321,18 @@ export async function generateCentralRecommendations(
           const userPalette = SEASONAL_PALETTES[colourProfile.season as SeasonalPalette];
           const isTopFlattering = userPalette.swatches.some(s => s.name.toLowerCase().includes(top.primaryColor.toLowerCase()));
           if (isTopFlattering) colorScore += 6;
+        }
+
+        // Personalization: check avoided and preferred colors
+        if (context.avoidedColors && context.avoidedColors.length > 0) {
+          const isTopAvoided = context.avoidedColors.some(c => c.toLowerCase() === top.primaryColor.toLowerCase());
+          const isBottomAvoided = context.avoidedColors.some(c => c.toLowerCase() === bottom.primaryColor.toLowerCase());
+          if (isTopAvoided || isBottomAvoided) colorScore -= 25;
+        }
+        if (context.preferredColors && context.preferredColors.length > 0) {
+          const isTopPreferred = context.preferredColors.some(c => c.toLowerCase() === top.primaryColor.toLowerCase());
+          const isBottomPreferred = context.preferredColors.some(c => c.toLowerCase() === bottom.primaryColor.toLowerCase());
+          if (isTopPreferred || isBottomPreferred) colorScore = Math.min(100, colorScore + 8);
         }
 
         // 4. Fit Alignment
