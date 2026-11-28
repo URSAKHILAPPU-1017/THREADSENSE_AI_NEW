@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import fs from "fs";
+import path from "path";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 
@@ -123,8 +125,19 @@ describe("Wardrobe End-to-End Functional Pipeline", () => {
     const afterDelWardrobe = await callerUser1.wardrobe.list();
     expect(afterDelWardrobe.some(item => item.id === shirt.id)).toBe(false);
 
-    // Clean up remaining test items
+    // Clean up remaining test items and generated test assets
     await callerUser1.wardrobe.delete({ id: jeans.id });
     await callerUser1.wardrobe.delete({ id: shoes.id });
+
+    [shirt.imageUrl, jeans.imageUrl, shoes.imageUrl].forEach((url) => {
+      if (url && typeof url === "string") {
+        const filePath = path.join(process.cwd(), "client/public", url.replace(/^\//, ""));
+        if (fs.existsSync(filePath)) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+        }
+      }
+    });
   });
 });
