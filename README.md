@@ -1,218 +1,337 @@
-# THREADSENSE AI 🧵⚡
-### AI-Powered Personal Fashion, Digital Wardrobe, Styling & Clothing-Care Platform
+# THREADSENSE AI
 
-[![Test Suite](https://img.shields.io/badge/Tests-119%2F119%20Passing-brightgreen.svg)](file:///server/personalization.stage11.test.ts)
-[![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Zero%20Errors-blue.svg)](file:///tsconfig.json)
-[![License](https://img.shields.io/badge/License-MIT-purple.svg)](file:///LICENSE)
-[![Deployment](https://img.shields.io/badge/Vercel-Production%20Ready-black.svg)](https://threadsense-psi.vercel.app/)
+> AI-Powered Personal Wardrobe, Styling Intelligence, and Garment Care Platform
 
-**Live Application:** []()  
-**GitHub Repository:** [https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_-NEW-.git](https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_-NEW-.git)
+[![Test Suite](https://img.shields.io/badge/Tests-119%2F119%20Passing-brightgreen.svg)]()
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Zero%20Errors-blue.svg)]()
+[![License](https://img.shields.io/badge/License-MIT-purple.svg)]()
 
----
-
-## 1. Executive Summary & Problem Statement
-
-Modern consumers face a persistent paradox: **overflowing closets with "nothing to wear"**, rapid garment turnover, and garment deterioration caused by improper fabric maintenance. Fast-fashion algorithms push continuous purchases while ignoring what users already own.
-
-**THREADSENSE AI** is an intelligent personal wardrobe, styling, clothing-care, and sustainability platform designed to maximize the value, lifespan, and aesthetic potential of your actual clothing collection. Unlike shopping apps, THREADSENSE AI treats your existing closet as the primary dataset—providing personalized outfit recommendations, color analysis, fit intelligence, fabric-compatible laundry planning, and Cost Per Wear (CPW) financial analytics.
+**GitHub Repository:** [https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git](https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git)
 
 ---
 
-## 2. Core Feature Roadmap (Stages 00 – 12)
+## 1. Project Overview
 
-| Stage | Module | Status | Highlights |
-|---|---|---|---|
-| **00** | Project Audit & Architecture Analysis | **VERIFIED** | Full codebase inspection, security scan, schema mapping |
-| **01** | Core Bug Fixes & Wardrobe Sync | **VERIFIED** | Category normalization, duplicate key elimination, wear logging |
-| **02** | Smart Digital Wardrobe | **VERIFIED** | AI clothing recognition, multi-attribute tagging, closet statistics |
-| **03** | Personal Appearance & Colour Intelligence | **VERIFIED** | Seasonal palette matching, contrast scoring, optional face scanning |
-| **04** | Body Profile & Fit Intelligence | **VERIFIED** | Non-judgmental fit preferences (Slim, Regular, Oversized), metric/imperial |
-| **05** | Central AI Fashion Recommendation Engine | **VERIFIED** | Multi-factor transparent scoring, weather suitability, color harmony |
-| **06** | Advanced AI Fashion Stylist | **VERIFIED** | Conversational stylist with intent extraction, 7-day calendar planner |
-| **07** | Virtual Try-On & 3D Styling | **VERIFIED** | Three.js 3D avatar drape viewer, multi-angle rotation, zoom controls |
-| **08** | Intelligent Clothing Care | **VERIFIED** | OCR care label symbol parser, fabric washing temperature rules |
-| **09** | Smart Laundry Planner | **VERIFIED** | 11 lifecycle statuses, 5D pairwise compatibility, automatic load generator |
-| **10** | Sustainability & Wardrobe Analytics | **VERIFIED** | Cost Per Wear (₹), 5-tier usage tiers, WRAP LCA environmental impact |
-| **11** | Advanced Personalization & UX | **VERIFIED** | 10-step onboarding, centralized preferences, global search (Ctrl+K), notifications |
-| **12** | System Integration, Security & Production | **VERIFIED** | Full regression testing (119/119 pass), production build, audit verification |
+**THREADSENSE AI** is an intelligent personal fashion and clothing lifecycle platform. Modern consumers often face overflowing wardrobes yet struggle with daily outfit selection, premature fabric degradation, and unsustainable garment turnover. 
+
+THREADSENSE AI transforms your physical clothing collection into a digitized, actionable system. It delivers:
+- **Intelligent Wardrobe Digitization:** Automatic clothing classification from photos.
+- **Personal Colour & Fit Harmony:** Seasonal palette detection and fit preference alignment with optional biometrics.
+- **Context-Aware Recommendations:** Outfits generated from owned garments matching occasion, weather, and laundry availability.
+- **Textile Care & Smart Laundry Planning:** Automated wash load generation preventing fabric damage and color bleed.
+- **Cost-Per-Wear & Sustainability Metrics:** Transparent lifecycle and financial analytics.
 
 ---
 
-## 3. System Architecture
+## 2. Key Features
+
+### 👗 Smart Digital Wardrobe
+- **Multi-Attribute Recognition:** Analyzes garment photos to extract clothing category, subcategory, primary/secondary colors, fabric material, and pattern.
+- **Wear Tracking & Lifecycle:** Logs real-time wear frequency and tracks garments across 11 lifecycle statuses.
+- **Closet Inventory Filtering:** Search and filter by category, condition, formality, and color palette.
+
+### 🎨 Personal Colour Intelligence
+- **Seasonal Analysis:** Evaluates undertones (warm, cool, neutral) and contrast levels to match Spring, Summer, Autumn, or Winter palettes.
+- **Privacy-First Workflow:** Face photo uploads are completely optional; users can utilize manual tone swatches or closet-based inferences.
+
+### 🧵 Body Profile & Fit Guidance
+- **Custom Fit Modeling:** Set fit preferences (Slim, Regular, Relaxed, Oversized, Tailored) by clothing category.
+- **Unit Flexibility:** Seamless metric and imperial unit conversions with complete data erasure controls.
+
+### 👔 Central AI Recommendation Engine
+- **Transparent Multi-Factor Scoring:** Combines color harmony, occasion appropriateness, and weather context.
+- **Laundry Exclusion:** Automatically filters out garments marked as dirty or currently in wash cycles.
+
+### 💬 Conversational Fashion Stylist
+- **Natural Language Consultation:** Understands requests like *"Suggest a casual college outfit using my white shirt"* and returns combinations using real wardrobe items.
+- **Wardrobe Gap Analysis:** Identifies missing foundational staples and suggests re-wearing underutilized pieces.
+
+### 🕶️ Virtual Try-On & 3D Styling
+- **Interactive Three.js Drape Viewer:** Rotate, zoom, and inspect outfits on 3D customizable human avatars.
+- **Virtual Studio:** Generative try-on pipeline with local canvas composite fallbacks.
+
+### 🧼 Intelligent Clothing Care & Laundry Planning
+- **Care Label Parser:** Decodes textile care symbols into washing, drying, and ironing guidelines.
+- **Smart Load Generation:** Groups dirty items into color-safe and fabric-safe batches to prevent lint transfer and dye bleeding.
+
+### 📊 Sustainability & Cost Per Wear Analytics
+- **Cost Per Wear (CPW):** Real-time financial metric calculated from actual purchase prices and logged wear counts.
+- **Environmental Impact Estimation:** Calculates estimated carbon avoided and water saved based on WRAP textile life-cycle benchmarks.
+
+### ⚙️ Centralized Personalization & Privacy
+- **10-Step Onboarding:** Fully skippable onboarding wizard.
+- **Global Search (`Ctrl+K`):** Instantly search across garments, loads, care guides, and plans.
+- **Privacy Control Center:** One-click JSON data export and complete biometric data deletion.
+
+---
+
+## 3. Technology Stack
+
+- **Frontend:** React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, Radix UI Primitives, Lucide Icons, Three.js 0.186, Framer Motion, Sonner.
+- **Backend:** Node.js (v20+ / v24), Express 4, tRPC v11, Zod, SuperJSON.
+- **Database & ORM:** MySQL, Drizzle ORM, resilient local JSON storage fallback (`.data/` / `/tmp/.data`).
+- **Asset Storage:** AWS S3 SDK (`@aws-sdk/client-s3`), presigned URLs, local/serverless disk fallback.
+- **Testing & Quality Assurance:** Vitest with process-fork isolation (`--pool=forks`), 17 test suites (119/119 tests passing).
+- **Deployment Platform:** Vercel (Vite SPA output + Serverless Node.js Express entrypoint).
+
+---
+
+## 4. Project Architecture
 
 ```mermaid
 flowchart TD
-    subgraph Client["React 19 SPA (Client)"]
-        UI["Navigation & Views (Home, Closet, Stylist, 3D Canvas, Laundry, Sustainability, Settings)"]
-        Modal["Modals: Onboarding Wizard, Global Search (Ctrl+K), Notification Center"]
-        State["tRPC React Query Hooks & Local Cache"]
+    subgraph Frontend["Client-Side SPA (React 19 + Vite 7)"]
+        UI["Main Application View (Home.tsx)"]
+        Modals["Global Search (Ctrl+K) & Notification Center"]
+        Studio["Three.js 3D Drape Canvas (ThreadView3D.tsx)"]
+        QueryHooks["tRPC React Query Hooks & State"]
     end
 
-    subgraph API["Backend API (Express & tRPC v11)"]
-        Router["tRPC appRouter"]
-        RecEngine["Recommendation Engine (server/recommendationEngine.ts)"]
-        CareEngine["Clothing Care Engine (server/clothingCareEngine.ts)"]
-        LaundryEngine["Laundry Planner Engine (server/laundryPlannerEngine.ts)"]
-        SustEngine["Sustainability Engine (server/sustainabilityEngine.ts)"]
-        PersEngine["Personalization Engine (server/personalizationEngine.ts)"]
+    subgraph ServerlessAPI["Serverless Backend (api/index.ts)"]
+        ExpressApp["Express Serverless Handler"]
+        HealthEndpoint["/api/health & /api Status"]
+        TRPCRouter["tRPC appRouter (server/routers.ts)"]
     end
 
-    subgraph Storage["Dual-Tier Persistence"]
-        MySQL[("MySQL Database (Drizzle ORM)")]
-        LocalJSON[("Local JSON Fallback (.data/*.json)")]
+    subgraph Engines["Core Business Logic Engines"]
+        RecEngine["Recommendation Engine"]
+        CareEngine["Clothing Care Engine"]
+        LaundryEngine["Laundry Planner Engine"]
+        SustEngine["Sustainability Engine"]
+        PersEngine["Personalization Engine"]
+        StorageEngine["Storage Dispatcher (server/storage.ts)"]
     end
 
-    Client <-->|HTTP / JSON (tRPC)| API
-    API <-->|Drizzle ORM Queries| MySQL
-    API <-->|Failover / Offline Mirror| LocalJSON
+    subgraph DataLayer["Persistence & Storage Layer"]
+        MySQLDB[("MySQL Database (Drizzle ORM)")]
+        LocalMirror[("Resilient Fallback (.data / /tmp/.data)")]
+        S3Storage[("AWS S3 / Cloudflare R2")]
+    end
+
+    UI --> QueryHooks
+    QueryHooks <-->|HTTP / JSON / tRPC| ExpressApp
+    ExpressApp --> HealthEndpoint
+    ExpressApp --> TRPCRouter
+    TRPCRouter --> Engines
+    Engines <--> MySQLDB
+    Engines <--> LocalMirror
+    StorageEngine <--> S3Storage
 ```
 
 ---
 
-## 4. Key Platform Capabilities
+## 5. Project Folder Structure
 
-### 👗 Smart Digital Wardrobe & AI Recognition
-- Automatic clothing detection: identifies category, subcategory, primary & secondary colors, fabric composition, pattern, and occasion.
-- Real-time wear count logging and automated lifecycle updates.
-
-### 🎨 Personal Appearance & Colour Intelligence
-- Analyzes skin tone undertones (warm, cool, neutral) and contrast levels.
-- Maps garments against seasonal palettes (Spring, Summer, Autumn, Winter).
-- **100% Optional Portrait Mode:** Users can utilize manual swatches or wardrobe-only color harmonies without ever uploading a face photo.
-
-### 🧵 Body Profile & Fit Guidance
-- Non-biometric fit modeling: Regular, Slim, Relaxed, Oversized, Tailored.
-- Zero mandatory measurements. Users control whether fit alignment weights recommendation scores.
-
-### 👔 Central AI Recommendation Engine
-- Synthesizes 5 independent suitability dimensions:
-  1. Owned wardrobe availability (excludes items currently in laundry).
-  2. Weather context (temperature, precipitation, humidity).
-  3. Color harmony (monochromatic, complementary, analogous, neutral).
-  4. Occasion appropriateness (Office, College, Casual, Wedding, Festive).
-  5. Personal style affinity weights (adapts dynamically to user likes and dislikes).
-
-### 🧼 Smart Laundry Planner & Automated Load Management
-- **11 Garment Lifecycle States:** `Clean`, `Worn Once`, `Needs Wash`, `In Laundry Basket`, `Soaking`, `Washing`, `Drying`, `Ironing`, `Dry Cleaning`, `Ready to Fold`, `Ready to Wear`.
-- **5-Dimensional Pairwise Compatibility Engine:**
-  - *Fiber friction:* Protects delicate silks & wools from abrasive denims and hardware.
-  - *Temperature thresholds:* Prevents shrinking cold-only garments in warm cycles.
-  - *Dye bleed:* Segregates dark/saturated dyes from whites and pastels.
-  - *Lint transfer:* Separates heavy cotton terry towels from synthetic knits.
-- Automatic grouping into optimized wash loads with cycle time and temperature settings.
-
-### 📊 Sustainability, Cost Per Wear & Life-Cycle Analytics
-- Real-time calculation: $\text{Cost Per Wear} = \frac{\text{Purchase Price} + \text{Maintenance Costs}}{\text{Wear Count}}$
-- 5-Tier Usage Classification: *Frequently Used*, *Occasionally Used*, *Rarely Used*, *Dormant*, and *Newly Added*.
-- "Style More, Buy Less" gap analysis: revitalizes unworn pieces by pairing them with active staple items.
-- Empirical carbon and water savings modeling adhering strictly to WRAP LCA textile benchmarks (zero fabricated statistics).
-
-### ⚙️ Centralized Personalization, UX & Privacy Center
-- 10-step skippable onboarding wizard with progress saving.
-- Unified Master Dashboard featuring time-of-day greetings, live closet metrics, top daily outfit pick, and laundry status.
-- Global Command Search (`Ctrl+K`) indexing wardrobe items, outfits, care tags, laundry loads, and expenses.
-- Real-time notification center syncing active wash loads, drying alerts, and care reminders.
-- **Privacy Control Center:**
-  - One-click structured JSON data export.
-  - One-click deletion of optional biometric and feedback data.
-  - Transparent third-party AI processing disclosures.
+```
+THREADSENSE_AI/
+├── api/
+│   └── index.ts                 # Vercel serverless Express entrypoint (/api/trpc, /api/health)
+├── client/
+│   ├── public/                  # Static assets, 3D GLB models, logos, wardrobe previews
+│   └── src/
+│       ├── components/          # Reusable UI components (Search, Notifications, 3D Canvas)
+│       ├── pages/               # Application views (Home.tsx main master view)
+│       ├── App.tsx              # Root component & providers
+│       ├── main.tsx             # DOM mounting
+│       └── index.css            # Tailwind CSS 4 styling entry
+├── drizzle/
+│   ├── schema.ts                # Drizzle ORM MySQL schema definitions
+│   └── migrations/              # SQL migration snapshots
+├── server/
+│   ├── _core/                   # Context, cookies, env loader, OAuth, storage proxy
+│   ├── advancedStylist.ts       # Natural language conversational stylist
+│   ├── appearanceAnalysis.ts    # Skin tone undertone and seasonal color palette engine
+│   ├── bodyFitIntelligence.ts   # Fit calculations and unit conversion logic
+│   ├── clothingCareEngine.ts    # Fabric care guidelines and symbol parser
+│   ├── clothingRecognition.ts   # AI garment vision categorization logic
+│   ├── db.ts                    # Dual-persistence database layer (MySQL + JSON mirror)
+│   ├── laundryPlannerEngine.ts  # Sorting and automated load planner
+│   ├── personalizationEngine.ts # User preferences, onboarding, and dashboard aggregation
+│   ├── recommendationEngine.ts  # Multi-factor transparent outfit scoring
+│   ├── routers.ts               # Central tRPC appRouter connecting 14 sub-routers
+│   ├── storage.ts               # AWS S3 and serverless asset storage dispatcher
+│   ├── sustainabilityEngine.ts  # Cost Per Wear and environmental impact calculators
+│   ├── virtualTryOn.ts          # Generative try-on and 3D session pipeline
+│   └── *.test.ts                # 17 automated test suites
+├── shared/
+│   ├── const.ts                 # Shared constants and cookie names
+│   └── threadsense-refinement.ts# Hierarchies, color tokens, and condition maps
+├── .env.example                 # Safe environment variable configuration template
+├── package.json                 # Project dependencies and operational scripts
+├── tsconfig.json                # Strict TypeScript configuration
+├── vercel.json                  # Vercel serverless build and routing configuration
+└── vite.config.ts               # Vite 7 build configuration
+```
 
 ---
 
-## 5. Technology Stack
+## 6. System Requirements
 
-- **Frontend:** React 19, TypeScript, Vite 7, TailwindCSS v4, Framer Motion, Three.js (3D Canvas), Lucide Icons, Sonner.
-- **Backend:** Express.js, tRPC v11, SuperJSON, Zod validation.
-- **Database & Persistence:** MySQL via Drizzle ORM, with local JSON mirror for offline resilience.
-- **AI & Vision:** Computer vision classification, care label OCR analysis, and natural language styling assistants.
-- **Testing:** Vitest with full regression coverage across 17 test suites (119/119 passing tests).
+- **Operating System:** Windows 10/11, macOS, or Linux.
+- **Node.js Runtime:** `v20.x` or `v24.x` (tested on Node.js v24.11.0).
+- **Package Manager:** `pnpm` (v10.4+ recommended).
+- **Git:** Git 2.40+ installed and configured.
 
 ---
 
-## 6. Installation & Local Development
+## 7. Installation Guide (Windows PowerShell)
 
-### Prerequisites
-- **Node.js**: `v20.x` or higher
-- **Package Manager**: `pnpm` (v10+ recommended)
+Open Windows PowerShell and run:
 
-### Setup Steps
-```bash
+```powershell
 # 1. Clone repository
-git clone https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI.git
-cd THREADSENSE_AI
+git clone https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git
+Set-Location -Path THREADSENSE_AI_NEW
 
-# 2. Install dependencies
-pnpm install
+# 2. Install dependencies with lockfile verification
+pnpm install --frozen-lockfile
 
-# 3. Environment configuration
-cp .env.example .env
-# Edit .env with your database credentials and API keys
+# 3. Configure local environment variables
+Copy-Item -Path .env.example -Destination .env
 
-# 4. Run typecheck and test suite
+# 4. Run type checking and test suite
 pnpm check
 pnpm test
 
-# 5. Start development server
+# 5. Launch local development server
 pnpm dev
 ```
-Open `http://localhost:3000` in your web browser.
+
+The application will start at `http://localhost:3000`.
 
 ---
 
-## 7. Environment Variables Reference
+## 8. Environment Variables Reference
 
-| Variable Name | Purpose | Classification |
+Configure these in `.env` locally or in Vercel Project Settings > Environment Variables:
+
+| Variable | Description | Required in Production | Default / Example |
+|---|---|---|---|
+| `DATABASE_URL` | MySQL connection string for Drizzle ORM | **Yes** | `mysql://user:pass@host:3306/threadsense` |
+| `JWT_SECRET` | 32+ character random secret for signing auth session cookies | **Yes** | Random 32+ character string |
+| `BUILT_IN_FORGE_API_KEY` | API Key for AI vision and styling consultations | Recommended | OpenAI or Forge API key |
+| `BUILT_IN_FORGE_API_URL` | Endpoint for AI services | Optional | `https://api.openai.com` |
+| `AWS_ACCESS_KEY_ID` | AWS IAM Access Key for S3 image uploads | Recommended | `AKIAIOSFODNN7EXAMPLE` |
+| `AWS_SECRET_ACCESS_KEY` | AWS IAM Secret Key for S3 image uploads | Recommended | `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` |
+| `AWS_REGION` | AWS Region for S3 Bucket | Recommended | `us-east-1` |
+| `AWS_S3_BUCKET` | S3 Bucket name for permanent wardrobe storage | Recommended | `threadsense-assets` |
+| `AWS_S3_ENDPOINT` | Optional custom S3 endpoint (Cloudflare R2 / MinIO) | Optional | `https://<account-id>.r2.cloudflarestorage.com` |
+| `PORT` | Local server port | Optional | `3000` |
+
+---
+
+## 9. Running the Application
+
+| Operational Command | Purpose |
+|---|---|
+| `pnpm dev` | Starts Vite client and Node server in development mode. |
+| `pnpm check` | Runs strict TypeScript verification without emitting output (`tsc --noEmit`). |
+| `pnpm test` | Runs the Vitest test suite with process-fork isolation across 17 test suites. |
+| `pnpm build` | Compiles frontend assets to `dist/public/` and bundles server code to `dist/index.js`. |
+| `pnpm start` | Runs the bundled production build locally (`node dist/index.js`). |
+
+---
+
+## 10. API Documentation & tRPC Integration
+
+All API operations communicate over tRPC v11 via HTTP POST/GET requests at `/api/trpc`.
+
+### Primary Sub-Routers:
+- **`wardrobe`**: `list`, `stats`, `uploadAndRecognize`, `update`, `delete`, `archive`, `restore`, `logWear`.
+- **`colourProfile`**: `getProfile`, `analyzeFacePhoto`, `setManualProfile`, `setWardrobeOnlyProfile`, `deleteFacePhoto`, `deleteProfile`.
+- **`bodyProfile`**: `getProfile`, `saveProfile`, `toggleRecommendationEffect`, `deleteProfile`.
+- **`recommendation`**: `generate`, `getFeedbacks`, `submitFeedback`.
+- **`stylist`**: `consult`, `getConversationHistory`, `getWardrobeGaps`, `savePlan`.
+- **`virtualStyling`**: `getAvatarProfile`, `saveAvatarProfile`, `requestVirtualTryOn`, `getTryOnSessions`.
+- **`clothingCare`**: `getOverview`, `getWardrobeCareList`, `getCareProfile`, `saveCareProfile`.
+- **`laundry`**: `getOverview`, `getGarments`, `generatePlan`, `createLoad`, `updateLoadStatus`.
+- **`sustainability`**: `getOverview`, `getUtilization`, `getCostPerWearList`, `logWear`, `addExpense`.
+- **`personalization`**: `getPreferences`, `savePreferences`, `getPrivacySettings`, `updatePrivacySettings`, `exportUserData`, `deleteOptionalData`.
+- **`notifications`**: `list`, `markRead`, `markAllRead`, `dismiss`.
+- **`search`**: `globalSearch`.
+- **`dashboard`**: `summary`.
+- **`auth`**: `me`, `logout`.
+
+### Standalone Health Check:
+- `GET /api/health` returns `{ "status": "ok", "app": "THREADSENSE AI", "timestamp": "..." }`.
+- `GET /api` returns API status and endpoint directory.
+
+---
+
+## 11. Database Configuration & Migrations
+
+The database layer utilizes **Drizzle ORM** with the `mysql2` driver.
+- Schema definitions reside in `drizzle/schema.ts`.
+- Database migrations can be generated and applied with:
+  ```powershell
+  pnpm drizzle-kit generate
+  pnpm drizzle-kit migrate
+  ```
+- **Serverless Resilience:** When running in serverless environments, connection instances are pooled efficiently. If an external database connection is temporarily unavailable, the app activates the resilient local JSON store in `/tmp/.data/` to prevent crashes.
+
+---
+
+## 12. Deployment on Vercel
+
+### Step-by-Step Deployment Instructions:
+1. Push your code to the GitHub repository: `https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git`.
+2. Log in to [Vercel](https://vercel.com) and click **"Add New" > "Project"**.
+3. Under **Import Git Repository**, select **`THREADSENSE_AI_NEW`**.
+4. Configure Project Settings:
+   - **Framework Preset:** `Vite` (automatically detected).
+   - **Root Directory:** `./`
+   - **Build Command:** `pnpm build`
+   - **Output Directory:** `dist/public`
+5. Configure Environment Variables in Vercel:
+   - `DATABASE_URL`
+   - `JWT_SECRET`
+   - `BUILT_IN_FORGE_API_KEY`
+   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET` (if using S3).
+6. Click **"Deploy"**.
+7. Once deployed, verify your deployment by navigating to:
+   - `https://your-project.vercel.app/api/health` (should return JSON `{ "status": "ok" }`).
+   - `https://your-project.vercel.app/` (should display the full user interface).
+
+---
+
+## 13. Security & Privacy Architecture
+
+- **Session Authentication:** Signed session cookies using standard `SameSite=Lax`, `Secure`, and `HttpOnly` flags.
+- **Data Protection:** No credentials or API keys are committed to Git. `.gitignore` strictly excludes `.env*`, `.data/`, `dist/`, and `node_modules/`.
+- **User Isolation:** All database procedures strictly enforce `userId` filtering.
+- **Biometric Consent:** Face photographs and body measurements are completely optional with explicit consent confirmation required.
+- **Right to Erasure:** Users can permanently delete their biometric records and preferences via the Settings & Privacy Center.
+
+---
+
+## 14. Troubleshooting
+
+| Symptom | Cause | Solution |
 |---|---|---|
-| `DATABASE_URL` | MySQL connection string for Drizzle ORM | Secret |
-| `JWT_SECRET` | Secret key for signing session authentication cookies | Secret |
-| `BUILT_IN_FORGE_API_KEY` | API Key for LLM, vision, and image processing services | Secret |
-| `OPENAI_API_KEY` | Optional secondary AI provider fallback key | Secret |
-| `VITE_APP_ID` | Client OAuth application identifier | Public |
-| `OAUTH_SERVER_URL` | OAuth identity provider endpoint | Public |
-| `OWNER_OPEN_ID` | Administrative account identifier | Public |
+| `pnpm check` throws type errors | Mismatched node typings | Run `pnpm install` and ensure `tsc --noEmit` runs with TypeScript 5.9+. |
+| Tests fail with worker errors on Node 24 | ESM module resolution in thread workers | Ensure `package.json` test script specifies `--pool=forks`. |
+| Image uploads disappear after deployment | Ephemeral serverless container storage | Configure AWS S3 credentials (`AWS_S3_BUCKET`, etc.) in Vercel environment variables. |
+| Database connection times out | MySQL firewall or incorrect connection string | Check that your MySQL provider allows connections from `0.0.0.0/0` or Vercel IPs. |
 
 ---
 
-## 8. Verification & Quality Assurance
+## 15. Future Enhancements
 
-All 17 test suites pass with 100% success rate:
-
-```
- ✓ server/laundry.stage09.test.ts (16 tests)
- ✓ server/sustainability.stage10.test.ts (19 tests)
- ✓ server/personalization.stage11.test.ts (15 tests)
- ✓ server/clothingCare.stage08.test.ts (15 tests)
- ✓ server/wardrobe.stage02.test.ts (6 tests)
- ✓ server/recommendation.stage05.test.ts (7 tests)
- ✓ server/wardrobe.core.test.ts (5 tests)
- ✓ server/bodyProfile.stage04.test.ts (6 tests)
- ✓ server/stylist.stage06.test.ts (7 tests)
- ✓ server/appearance.stage03.test.ts (6 tests)
- ✓ server/virtualTryOn.stage07.test.ts (7 tests)
- ✓ server/wardrobe.e2e.test.ts (1 test)
- ✓ shared/threadsense-refinement.test.ts (3 tests)
- ✓ server/auth.logout.test.ts (1 test)
- ✓ shared/acceptance-regression.test.ts (2 tests)
- ✓ shared/duplicate-key-regression.test.ts (2 tests)
- ✓ shared/threadview-asset.test.ts (1 test)
-
- Test Files  17 passed (17)
-      Tests  119 passed (119)
-```
+- Webhook integration for smart washing machines (Home Assistant / Matter standard).
+- Multi-user family wardrobe sharing with permission controls.
+- Barcode scanning integration for retail garment tracking.
+- Native mobile companion application using React Native.
 
 ---
 
-## 9. Security, Privacy & Compliance
+## 16. Author and Project Information
 
-1. **Zero Forced Biometrics:** Face photographs and body measurements are never required to use styling or wardrobe features.
-2. **Data Portability:** Users can download their complete record history in open JSON format at any time.
-3. **Genuine Erasure:** Deleting optional personal data immediately removes facial images, body fit records, avatar customizations, and style feedback history from both database and local mirrors.
-4. **Input Validation:** All API inputs are strictly sanitized via server-side Zod schemas, mitigating injection and unauthorized property overwrites.
-5. **Session Safety:** Authentication uses HTTP-only, secure, SameSite cookies with cryptographically signed tokens.
+- **Project:** THREADSENSE AI
+- **Repository:** [https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git](https://github.com/URSAKHILAPPU-1017/THREADSENSE_AI_NEW.git)
+- **Maintainer:** URSAKHILAPPU-1017
 
 ---
 
-## 10. License
+## 17. License
 
-This project is licensed under the MIT License — see the [LICENSE](file:///LICENSE) file for details.
+This project is licensed under the **MIT License**. See the project repository for full license details.
