@@ -24,6 +24,7 @@ import {
   Home as HomeIcon,
   Layers3,
   Leaf,
+  LogOut,
   Menu,
   Moon,
   MoreHorizontal,
@@ -605,8 +606,9 @@ export default function Home({
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
-  const notifsQuery = trpc.notifications.list.useQuery({ unreadOnly: true });
+  const notifsQuery = trpc.notifications.list.useQuery({ userId: name || "guest", unreadOnly: true });
   const unreadCount = notifsQuery.data?.length || 0;
+  const logoutMutation = trpc.auth.logout.useMutation();
   const [garments, setGarments] = usePersistentState<Garment[]>(
     "threadsense-garments",
     DEFAULT_GARMENTS
@@ -1045,6 +1047,7 @@ export default function Home({
 
       setGarments(prev => [...newItems, ...prev]);
       wardrobeListQuery.refetch();
+      wardrobeStatsQuery.refetch();
       setUploading(false);
       toast.success(
         `Added ${newItems.length} recognized item${newItems.length > 1 ? "s" : ""} to your wardrobe`
@@ -1133,6 +1136,7 @@ export default function Home({
         userId: name || "guest",
       });
       wardrobeListQuery.refetch();
+      wardrobeStatsQuery.refetch();
       toast.success("Garment removed from wardrobe");
     } catch (err) {
       console.warn("[Wardrobe] Delete sync error:", err);
@@ -1327,6 +1331,20 @@ export default function Home({
                 <button type="button" onClick={() => { selectView("profile"); setProfileMenu(false); }}>
                   View legacy profile <ArrowUpRight size={13} />
                 </button>
+                <button
+                  type="button"
+                  style={{ color: "#ef4444" }}
+                  onClick={async () => {
+                    try {
+                      await logoutMutation.mutateAsync();
+                    } catch {}
+                    setProfileMenu(false);
+                    setStage("login");
+                    toast.info("Signed out successfully");
+                  }}
+                >
+                  Sign Out <LogOut size={13} />
+                </button>
               </div>
             )}
           </div>
@@ -1335,7 +1353,7 @@ export default function Home({
           {view === "home" && (
             <div className="space-y-8">
               <UnifiedPersonalizedDashboard
-                userId="guest"
+                userId={name || "guest"}
                 onNavigate={(route) => selectView(route as View)}
                 onOpenOnboarding={() => setIsOnboardingOpen(true)}
               />
@@ -1382,6 +1400,7 @@ export default function Home({
           )}
           {view === "stylelab" && (
             <StyleLabView
+              userName={name}
               gender={gender}
               selectedOccasion={selectedOccasion}
               setSelectedOccasion={setSelectedOccasion}
@@ -1413,6 +1432,7 @@ export default function Home({
           )}
           {view === "threadview" && (
             <ThreadView
+              userName={name}
               outfit={selectedOutfit}
               gender={gender}
               setGender={setGender}
@@ -1491,7 +1511,7 @@ export default function Home({
           )}
           {view === "settings" && (
             <SettingsPrivacyCenter
-              userId="guest"
+              userId={name || "guest"}
               onOpenOnboarding={() => setIsOnboardingOpen(true)}
             />
           )}
@@ -1521,6 +1541,7 @@ export default function Home({
           }}
         />
         <GlobalSearchDialog
+          userId={name || "guest"}
           isOpen={isSearchOpen}
           onClose={() => setIsSearchOpen(false)}
           onNavigate={(route, itemId) => {
@@ -1528,6 +1549,7 @@ export default function Home({
           }}
         />
         <NotificationCenter
+          userId={name || "guest"}
           isOpen={isNotificationOpen}
           onClose={() => setIsNotificationOpen(false)}
           onNavigate={(route) => {
@@ -3718,6 +3740,7 @@ function BodyProfileView({ userName }: { userName: string }) {
 }
 
 function StyleLabView({
+  userName,
   gender,
   selectedOccasion,
   setSelectedOccasion,
@@ -3773,6 +3796,7 @@ function StyleLabView({
   onPointerUp: () => void;
   onOpen: (outfit: Outfit) => void;
   onFavorite: (outfit: Outfit) => void;
+  userName?: string;
 }) {
   const [occasionDraft, setOccasionDraft] = useState("");
   const [addingOccasion, setAddingOccasion] = useState(false);
@@ -3799,6 +3823,7 @@ function StyleLabView({
       />
       {/* STAGE 06: CENTRAL AI FASHION STYLIST */}
       <AiFashionStylistSection
+        userId={userName || "guest"}
         onSelectOutfit={(outfit) => {
           onOpen(outfit);
         }}
@@ -4112,6 +4137,7 @@ function StyleLabView({
 }
 
 function ThreadView({
+  userName,
   outfit,
   gender,
   setGender,
@@ -4141,6 +4167,7 @@ function ThreadView({
   onFavorite: () => void;
   onConfirm: () => void;
   onPlanner: () => void;
+  userName?: string;
 }) {
   const dragX = useRef<number | null>(null);
   const pinchDistance = useRef<number | null>(null);
@@ -4229,6 +4256,7 @@ function ThreadView({
       </div>
       {studioMode === "virtual_studio" ? (
         <VirtualStylingDashboard
+          userId={userName || "guest"}
           outfit={outfit}
           gender={gender}
           setGender={setGender}

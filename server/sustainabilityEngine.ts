@@ -195,25 +195,24 @@ export function calculateCostPerWear(
   // If wears is 0, CPW is equal to the initial purchase price
   const effectiveWears = Math.max(1, wears);
   const cpw = Math.round((price / effectiveWears) * 100) / 100;
+  const symbol = defaultCurrency === "INR" ? "₹" : defaultCurrency === "USD" ? "$" : `${defaultCurrency} `;
 
   let tier: "Exceptional Value" | "Good Value" | "Moderate Value" | "High Investment";
   let explanation: string;
 
   if (wears >= 20 || cpw <= 100) {
     tier = "Exceptional Value";
-    explanation = `Outstanding return on investment! Worn ${wears} times, reducing cost to ₹${cpw} per wear.`;
+    explanation = `Outstanding return on investment! Worn ${wears} times, reducing cost to ${symbol}${cpw} per wear.`;
   } else if (wears >= 8 || cpw <= 300) {
     tier = "Good Value";
-    explanation = `Solid everyday utility at ₹${cpw} per wear.`;
+    explanation = `Solid everyday utility at ${symbol}${cpw} per wear.`;
   } else if (wears >= 3) {
     tier = "Moderate Value";
-    explanation = `Moderate rotation. Every additional wear reduces cost from ₹${cpw}.`;
+    explanation = `Moderate rotation. Every additional wear reduces cost from ${symbol}${cpw}.`;
   } else {
     tier = "High Investment";
-    explanation = `High current cost per wear (₹${cpw}) due to only ${wears} wear${wears === 1 ? "" : "s"}. Wearing this piece more will maximize value.`;
+    explanation = `High current cost per wear (${symbol}${cpw}) due to only ${wears} wear${wears === 1 ? "" : "s"}. Wearing this piece more will maximize value.`;
   }
-
-  const symbol = defaultCurrency === "INR" ? "₹" : defaultCurrency === "USD" ? "$" : `${defaultCurrency} `;
 
   return {
     garmentId: item.id,
