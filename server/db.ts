@@ -173,7 +173,9 @@ import {
   InsertRecommendationFeedback,
 } from "../drizzle/schema";
 
-const LOCAL_DATA_DIR = path.resolve(process.cwd(), ".data");
+const LOCAL_DATA_DIR = process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+  ? path.resolve(process.env.TMPDIR || "/tmp", ".data")
+  : path.resolve(process.cwd(), ".data");
 const LOCAL_DATA_FILE = path.join(LOCAL_DATA_DIR, "wardrobe.json");
 const LOCAL_PROFILE_FILE = path.join(LOCAL_DATA_DIR, "colour_profiles.json");
 

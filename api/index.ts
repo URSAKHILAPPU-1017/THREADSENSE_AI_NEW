@@ -13,6 +13,27 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 registerStorageProxy(app);
 registerOAuthRoutes(app);
 
+app.get("/api/health", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    app: "THREADSENSE AI",
+    version: "1.0.0",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get("/api", (_req, res) => {
+  res.status(200).json({
+    name: "THREADSENSE AI Serverless API",
+    status: "online",
+    endpoints: {
+      health: "/api/health",
+      trpc: "/api/trpc",
+      oauth: "/api/oauth/callback",
+    },
+  });
+});
+
 app.use(
   "/api/trpc",
   createExpressMiddleware({
