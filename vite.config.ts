@@ -155,11 +155,12 @@ const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(
 export default defineConfig({
   plugins,
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "client", "src"),
-      "@shared": path.resolve(import.meta.dirname, "shared"),
-      "@assets": path.resolve(import.meta.dirname, "attached_assets"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(import.meta.dirname, "client", "src") },
+      { find: "@shared", replacement: path.resolve(import.meta.dirname, "shared") },
+      { find: "@assets", replacement: path.resolve(import.meta.dirname, "attached_assets") },
+      { find: /^three$/, replacement: path.resolve(import.meta.dirname, "node_modules/three/src/Three.js") },
+    ],
   },
   envDir: path.resolve(import.meta.dirname),
   root: path.resolve(import.meta.dirname, "client"),
@@ -167,6 +168,49 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(rawId) {
+          const id = rawId.replace(/\\/g, "/");
+          if (id.includes("node_modules")) {
+            if (id.includes("three/examples") || id.includes("three/addons")) {
+              return "vendor-three-addons";
+            }
+            if (
+              id.includes("three/src/renderers/shaders/ShaderChunk/") ||
+              id.includes("three/src/renderers/shaders/ShaderLib/")
+            ) {
+              return "vendor-three-shaders";
+            }
+            if (id.includes("three")) {
+              return "vendor-three-core";
+            }
+            if (id.includes("recharts") || id.includes("d3-") || id.includes("victory-vendor")) {
+              return "vendor-charts";
+            }
+            if (id.includes("framer-motion")) {
+              return "vendor-animation";
+            }
+            if (
+              id.includes("/node_modules/react/") ||
+              id.includes("/node_modules/react-dom/") ||
+              id.includes("/node_modules/scheduler/") ||
+              id.includes("/node_modules/wouter/") ||
+              id.includes("/node_modules/@tanstack/") ||
+              id.includes("/node_modules/@trpc/")
+            ) {
+              return "vendor-core";
+            }
+            if (
+              id.includes("/node_modules/@radix-ui/") ||
+              id.includes("/node_modules/lucide-react/")
+            ) {
+              return "vendor-ui";
+            }
+          }
+        },
+      },
+    },
   },
   server: {
     host: true,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowLeft,
@@ -57,19 +57,32 @@ import {
   createLowConfidenceGarments,
   getModelProfile,
 } from "@shared/threadsense-refinement";
-import ThreadView3D from "@/components/ThreadView3D";
 import BrandLogo from "@/components/BrandLogo";
-import AiFashionStylistSection from "@/components/AiFashionStylistSection";
-import VirtualStylingDashboard from "@/components/VirtualStylingDashboard";
-import ClothingCareDashboard from "@/components/ClothingCareDashboard";
-import SmartLaundryDashboard from "@/components/SmartLaundryDashboard";
-import SustainabilityDashboard from "@/components/SustainabilityDashboard";
-import OnboardingModal from "@/components/OnboardingModal";
-import SettingsPrivacyCenter from "@/components/SettingsPrivacyCenter";
-import GlobalSearchDialog from "@/components/GlobalSearchDialog";
-import NotificationCenter from "@/components/NotificationCenter";
-import UnifiedPersonalizedDashboard from "@/components/UnifiedPersonalizedDashboard";
 import { trpc } from "@/lib/trpc";
+
+// Lazy-loaded heavy modules for optimal initial load performance
+const ThreadView3D = lazy(() => import("@/components/ThreadView3D"));
+const AiFashionStylistSection = lazy(() => import("@/components/AiFashionStylistSection"));
+const VirtualStylingDashboard = lazy(() => import("@/components/VirtualStylingDashboard"));
+const ClothingCareDashboard = lazy(() => import("@/components/ClothingCareDashboard"));
+const SmartLaundryDashboard = lazy(() => import("@/components/SmartLaundryDashboard"));
+const SustainabilityDashboard = lazy(() => import("@/components/SustainabilityDashboard"));
+const OnboardingModal = lazy(() => import("@/components/OnboardingModal"));
+const SettingsPrivacyCenter = lazy(() => import("@/components/SettingsPrivacyCenter"));
+const GlobalSearchDialog = lazy(() => import("@/components/GlobalSearchDialog"));
+const NotificationCenter = lazy(() => import("@/components/NotificationCenter"));
+const UnifiedPersonalizedDashboard = lazy(() => import("@/components/UnifiedPersonalizedDashboard"));
+
+function ComponentLoadingFallback({ label = "Loading module..." }: { label?: string }) {
+  return (
+    <div className="flex min-h-[160px] w-full items-center justify-center rounded-2xl border border-border/40 bg-card/30 p-8 backdrop-blur-sm">
+      <div className="flex flex-col items-center gap-3 text-muted-foreground text-sm">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
 
 type Stage = "splash" | "login" | "onboarding" | "dna" | "app";
 type View =
@@ -538,14 +551,25 @@ function RealisticOutfitPreview({
   mini?: boolean;
 }) {
   return (
-    <ThreadView3D
-      outfit={outfit}
-      gender={gender}
-      rotate={0}
-      zoom={mini ? 0.9 : 1}
-      skin={2}
-      mini={mini}
-    />
+    <Suspense
+      fallback={
+        <div className="flex h-full min-h-[220px] w-full items-center justify-center rounded-xl bg-card/40 border border-border/40 text-muted-foreground text-xs">
+          <div className="flex flex-col items-center gap-2">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            <span>Loading 3D preview...</span>
+          </div>
+        </div>
+      }
+    >
+      <ThreadView3D
+        outfit={outfit}
+        gender={gender}
+        rotate={0}
+        zoom={mini ? 0.9 : 1}
+        skin={2}
+        mini={mini}
+      />
+    </Suspense>
   );
 }
 
@@ -1352,11 +1376,13 @@ export default function Home({
         <div className="main-content">
           {view === "home" && (
             <div className="space-y-8">
-              <UnifiedPersonalizedDashboard
-                userId={name || "guest"}
-                onNavigate={(route) => selectView(route as View)}
-                onOpenOnboarding={() => setIsOnboardingOpen(true)}
-              />
+              <Suspense fallback={<ComponentLoadingFallback label="Loading Personalized Dashboard..." />}>
+                <UnifiedPersonalizedDashboard
+                  userId={name || "guest"}
+                  onNavigate={(route) => selectView(route as View)}
+                  onOpenOnboarding={() => setIsOnboardingOpen(true)}
+                />
+              </Suspense>
               <HomeView
                 name={name}
                 greeting={greeting}
@@ -1450,28 +1476,34 @@ export default function Home({
             />
           )}
           {view === "care" && (
-            <ClothingCareDashboard
-              userName={name}
-              onSelectGarment={(g) => {
-                selectGarment(g);
-              }}
-            />
+            <Suspense fallback={<ComponentLoadingFallback label="Loading Clothing Care..." />}>
+              <ClothingCareDashboard
+                userName={name}
+                onSelectGarment={(g) => {
+                  selectGarment(g);
+                }}
+              />
+            </Suspense>
           )}
           {view === "laundry" && (
-            <SmartLaundryDashboard
-              userName={name}
-              onSelectGarment={(g) => {
-                selectGarment(g);
-              }}
-            />
+            <Suspense fallback={<ComponentLoadingFallback label="Loading Smart Laundry..." />}>
+              <SmartLaundryDashboard
+                userName={name}
+                onSelectGarment={(g) => {
+                  selectGarment(g);
+                }}
+              />
+            </Suspense>
           )}
           {view === "sustainability" && (
-            <SustainabilityDashboard
-              userName={name}
-              onSelectGarment={(g) => {
-                selectGarment(g);
-              }}
-            />
+            <Suspense fallback={<ComponentLoadingFallback label="Loading Sustainability Dashboard..." />}>
+              <SustainabilityDashboard
+                userName={name}
+                onSelectGarment={(g) => {
+                  selectGarment(g);
+                }}
+              />
+            </Suspense>
           )}
           {view === "favorites" && (
             <FavoritesView
@@ -1510,10 +1542,12 @@ export default function Home({
             />
           )}
           {view === "settings" && (
-            <SettingsPrivacyCenter
-              userId={name || "guest"}
-              onOpenOnboarding={() => setIsOnboardingOpen(true)}
-            />
+            <Suspense fallback={<ComponentLoadingFallback label="Loading Settings & Privacy..." />}>
+              <SettingsPrivacyCenter
+                userId={name || "guest"}
+                onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              />
+            </Suspense>
           )}
         </div>
         <div className="mobile-bottom-nav">
@@ -1532,30 +1566,36 @@ export default function Home({
             );
           })}
         </div>
-        <OnboardingModal
-          isOpen={isOnboardingOpen}
-          onClose={() => setIsOnboardingOpen(false)}
-          onComplete={() => {
-            setIsOnboardingOpen(false);
-            selectView("home");
-          }}
-        />
-        <GlobalSearchDialog
-          userId={name || "guest"}
-          isOpen={isSearchOpen}
-          onClose={() => setIsSearchOpen(false)}
-          onNavigate={(route, itemId) => {
-            selectView(route as View);
-          }}
-        />
-        <NotificationCenter
-          userId={name || "guest"}
-          isOpen={isNotificationOpen}
-          onClose={() => setIsNotificationOpen(false)}
-          onNavigate={(route) => {
-            selectView(route as View);
-          }}
-        />
+        <Suspense fallback={null}>
+          <OnboardingModal
+            isOpen={isOnboardingOpen}
+            onClose={() => setIsOnboardingOpen(false)}
+            onComplete={() => {
+              setIsOnboardingOpen(false);
+              selectView("home");
+            }}
+          />
+        </Suspense>
+        <Suspense fallback={null}>
+          <GlobalSearchDialog
+            userId={name || "guest"}
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onNavigate={(route, itemId) => {
+              selectView(route as View);
+            }}
+          />
+        </Suspense>
+        <Suspense fallback={null}>
+          <NotificationCenter
+            userId={name || "guest"}
+            isOpen={isNotificationOpen}
+            onClose={() => setIsNotificationOpen(false)}
+            onNavigate={(route) => {
+              selectView(route as View);
+            }}
+          />
+        </Suspense>
       </main>
     </div>
   );
@@ -3822,12 +3862,14 @@ function StyleLabView({
         }
       />
       {/* STAGE 06: CENTRAL AI FASHION STYLIST */}
-      <AiFashionStylistSection
-        userId={userName || "guest"}
-        onSelectOutfit={(outfit) => {
-          onOpen(outfit);
-        }}
-      />
+      <Suspense fallback={<ComponentLoadingFallback label="Loading AI Fashion Stylist..." />}>
+        <AiFashionStylistSection
+          userId={userName || "guest"}
+          onSelectOutfit={(outfit) => {
+            onOpen(outfit);
+          }}
+        />
+      </Suspense>
       <div className="stylelab-layout">
         <aside className="style-request-panel">
           <div className="request-block">
@@ -4255,18 +4297,20 @@ function ThreadView({
         </div>
       </div>
       {studioMode === "virtual_studio" ? (
-        <VirtualStylingDashboard
-          userId={userName || "guest"}
-          outfit={outfit}
-          gender={gender}
-          setGender={setGender}
-          rotate={rotate}
-          setRotate={setRotate}
-          zoom={zoom}
-          setZoom={setZoom}
-          skin={skin}
-          setSkin={setSkin}
-        />
+        <Suspense fallback={<ComponentLoadingFallback label="Loading Virtual Studio..." />}>
+          <VirtualStylingDashboard
+            userId={userName || "guest"}
+            outfit={outfit}
+            gender={gender}
+            setGender={setGender}
+            rotate={rotate}
+            setRotate={setRotate}
+            zoom={zoom}
+            setZoom={setZoom}
+            skin={skin}
+            setSkin={setSkin}
+          />
+        </Suspense>
       ) : (
       <div className="threadview-layout">
         <section
@@ -4306,13 +4350,24 @@ function ThreadView({
               )}
             </div>
           </div>
-          <ThreadView3D
-            outfit={outfit}
-            gender={gender}
-            rotate={rotate}
-            zoom={zoom}
-            skin={skin}
-          />
+          <Suspense
+            fallback={
+              <div className="flex h-full min-h-[380px] w-full items-center justify-center rounded-2xl bg-card/40 border border-border/40 text-muted-foreground text-sm">
+                <div className="flex flex-col items-center gap-3">
+                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  <span>Loading 3D Studio...</span>
+                </div>
+              </div>
+            }
+          >
+            <ThreadView3D
+              outfit={outfit}
+              gender={gender}
+              rotate={rotate}
+              zoom={zoom}
+              skin={skin}
+            />
+          </Suspense>
           <div className="rotate-control">
             <button
               type="button"
